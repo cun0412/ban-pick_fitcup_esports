@@ -86,6 +86,15 @@ export default function FootballReportPage() {
     return rows;
   };
 
+  const findTeamCaptainName = (teamId?: string | null): string => {
+    const t = leagueStore.tournament;
+    if (!t || !teamId) return '';
+    const cap = t.players.find(
+      (p) => p.teamId === teamId && (p.isCaptain || /đội trưởng|captain/i.test(p.position || ''))
+    );
+    return cap?.fullName || '';
+  };
+
   const applyMatchToForm = (matchId: string) => {
     setSelectedMatchId(matchId);
     const t = leagueStore.tournament;
@@ -107,6 +116,8 @@ export default function FootballReportPage() {
       scoreB_Total: m.score.away !== null ? String(m.score.away) : prev.scoreB_Total,
       playersA: mapTeamPlayers(m.homeTeamId),
       playersB: mapTeamPlayers(m.awayTeamId),
+      captainAName: findTeamCaptainName(m.homeTeamId) || prev.captainAName,
+      captainBName: findTeamCaptainName(m.awayTeamId) || prev.captainBName,
       refereeName: m.referees.main || prev.refereeName,
     }));
   };
@@ -119,8 +130,16 @@ export default function FootballReportPage() {
     setForm((prev) => ({
       ...prev,
       ...(side === 'A'
-        ? { teamAName: tm.name, playersA: mapTeamPlayers(tm.id) }
-        : { teamBName: tm.name, playersB: mapTeamPlayers(tm.id) }),
+        ? {
+            teamAName: tm.name,
+            playersA: mapTeamPlayers(tm.id),
+            captainAName: findTeamCaptainName(tm.id) || prev.captainAName,
+          }
+        : {
+            teamBName: tm.name,
+            playersB: mapTeamPlayers(tm.id),
+            captainBName: findTeamCaptainName(tm.id) || prev.captainBName,
+          }),
     }));
   };
 
@@ -168,6 +187,8 @@ export default function FootballReportPage() {
       teamBName: t2?.name || paramTeam2 || prev.teamBName,
       playersA: t1 ? mapTeamPlayers(t1.id) : prev.playersA,
       playersB: t2 ? mapTeamPlayers(t2.id) : prev.playersB,
+      captainAName: (t1 && findTeamCaptainName(t1.id)) || prev.captainAName,
+      captainBName: (t2 && findTeamCaptainName(t2.id)) || prev.captainBName,
     }));
   }, [linkedMatchId, paramTeam1, paramTeam2, paramCode, paramGroup, leagueStore.tournament?.id]);
 
