@@ -280,6 +280,7 @@ export default function App() {
           <Route path="/matches" element={<PinGate><Matches /></PinGate>} />
           <Route path="/football" element={<PinGate><FootballReportPage /></PinGate>} />
           <Route path="/football/manage" element={<PinGate><FootballManagePage /></PinGate>} />
+          <Route path="/football/:reportId" element={<PinGate><FootballReportPage /></PinGate>} />
           <Route path="/football/league" element={<PublicHomePage />} />
           <Route path="/football/league/schedule" element={<PublicSchedulePage />} />
           <Route path="/football/league/standings" element={<PublicStandingsPage />} />

@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useEffect, useRef, useState } from 'react';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { BackButton } from '../../components/ui';
 import CaptainFaceCapture from '../../components/football/CaptainFaceCapture';
 import { useFootballLeagueStore } from '../../stores/footballLeagueStore';
@@ -23,6 +23,8 @@ import {
  * Hỗ trợ nhập đầy đủ biểu mẫu, chụp ảnh xác nhận Face ID 2 đội trưởng, lưu DB & xuất Word/PDF
  */
 export default function FootballReportPage() {
+  const { reportId: routeReportId } = useParams<{ reportId?: string }>();
+  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const linkedMatchId = searchParams.get('matchId');
   const linkedTournamentId = searchParams.get('tournamentId');
@@ -50,11 +52,12 @@ export default function FootballReportPage() {
     }
   };
 
-  const loadSaved = async () => {
+  const loadSaved = async (): Promise<FootballReportData[]> => {
     setLoadingSaved(true);
     const res = await fetchFootballReports<FootballReportData>();
     setSavedReports(res.data);
     setLoadingSaved(false);
+    return res.data;
   };
 
   useEffect(() => {
@@ -110,14 +113,14 @@ export default function FootballReportPage() {
       groupName: m.groupId ? `Bảng ${m.groupId}` : '',
       fieldNumber: venue?.name || '',
       dateTime: m.date ? `${m.date} ${m.time || ''}`.trim() : prev.dateTime,
-      teamAName: home?.name || prev.teamAName,
-      teamBName: away?.name || prev.teamBName,
-      scoreA_Total: m.score.home !== null ? String(m.score.home) : prev.scoreA_Total,
-      scoreB_Total: m.score.away !== null ? String(m.score.away) : prev.scoreB_Total,
+      teamAName: home?.name || '',
+      teamBName: away?.name || '',
+      scoreA_Total: m.score.home !== null ? String(m.score.home) : '',
+      scoreB_Total: m.score.away !== null ? String(m.score.away) : '',
       playersA: mapTeamPlayers(m.homeTeamId),
       playersB: mapTeamPlayers(m.awayTeamId),
-      captainAName: findTeamCaptainName(m.homeTeamId) || prev.captainAName,
-      captainBName: findTeamCaptainName(m.awayTeamId) || prev.captainBName,
+      captainAName: findTeamCaptainName(m.homeTeamId),
+      captainBName: findTeamCaptainName(m.awayTeamId),
       refereeName: m.referees.main || prev.refereeName,
     }));
   };
@@ -133,12 +136,12 @@ export default function FootballReportPage() {
         ? {
             teamAName: tm.name,
             playersA: mapTeamPlayers(tm.id),
-            captainAName: findTeamCaptainName(tm.id) || prev.captainAName,
+            captainAName: findTeamCaptainName(tm.id),
           }
         : {
             teamBName: tm.name,
             playersB: mapTeamPlayers(tm.id),
-            captainBName: findTeamCaptainName(tm.id) || prev.captainBName,
+            captainBName: findTeamCaptainName(tm.id),
           }),
     }));
   };
@@ -191,6 +194,76 @@ export default function FootballReportPage() {
       captainBName: (t2 && findTeamCaptainName(t2.id)) || prev.captainBName,
     }));
   }, [linkedMatchId, paramTeam1, paramTeam2, paramCode, paramGroup, leagueStore.tournament?.id]);
+
+  const findTeamByNameOrShort = (q?: string) => {
+    const t = leagueStore.tournament;
+    const k = (q || '').trim().toLowerCase();
+    if (!t || !k) return undefined;
+    return t.teams.find((tm) => tm.name.trim().toLowerCase() === k || tm.shortName.trim().toLowerCase() === k);
+  };
+
+  const openSavedReport = (
+    rep: FootballReportData,
+    displayIndex?: number,
+    pushUrl = true
+  ) => {
+    const t = leagueStore.tournament;
+    const matchedTeamA = findTeamByNameOrShort(rep.teamAName);
+    const matchedTeamB = findTeamByNameOrShort(rep.teamBName);
+    const codeKey = (rep.matchCode || '').trim().toLowerCase();
+    const matchedMatch =
+      t?.matches.find((m) => codeKey && m.code.trim().toLowerCase() === codeKey) ||
+      (matchedTeamA && matchedTeamB
+        ? t?.matches.find(
+            (m) =>
+              (m.homeTeamId === matchedTeamA.id && m.awayTeamId === matchedTeamB.id) ||
+              (m.homeTeamId === matchedTeamB.id && m.awayTeamId === matchedTeamA.id)
+          )
+        : undefined);
+
+    setSelectedMatchId(matchedMatch?.id || '');
+    const hasPlayersA = rep.playersA?.some((p) => p.fullName.trim());
+    const hasPlayersB = rep.playersB?.some((p) => p.fullName.trim());
+
+    setForm({
+      ...rep,
+      playersA: hasPlayersA ? rep.playersA : matchedTeamA ? mapTeamPlayers(matchedTeamA.id) : rep.playersA,
+      playersB: hasPlayersB ? rep.playersB : matchedTeamB ? mapTeamPlayers(matchedTeamB.id) : rep.playersB,
+      captainAName: rep.captainAName?.trim()
+        ? rep.captainAName
+        : findTeamCaptainName(matchedTeamA?.id) || '',
+      captainBName: rep.captainBName?.trim()
+        ? rep.captainBName
+        : findTeamCaptainName(matchedTeamB?.id) || '',
+    });
+    setTab('form');
+    if (pushUrl) {
+      const urlId =
+        displayIndex !== undefined ? String(displayIndex + 1) : rep.id || '';
+      if (urlId) navigate(`/football/${encodeURIComponent(urlId)}`);
+    }
+  };
+
+  // Khi mở trực tiếp /football/1, /football/2, ... thì tự nạp đúng biên bản đã lưu
+  const appliedRouteRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!routeReportId) {
+      appliedRouteRef.current = null;
+      return;
+    }
+    if (savedReports.length === 0) return;
+    const key = `${routeReportId}|${leagueStore.tournament?.id || ''}`;
+    if (appliedRouteRef.current === key) return;
+    const byId = savedReports.find((r) => String(r.id) === routeReportId);
+    const byNum = /^\d+$/.test(routeReportId)
+      ? savedReports[Number(routeReportId) - 1]
+      : undefined;
+    const target = byId || byNum;
+    if (target) {
+      appliedRouteRef.current = key;
+      openSavedReport(target, undefined, false);
+    }
+  }, [routeReportId, savedReports, leagueStore.tournament?.id]);
 
   const applyReportToLeagueMatch = async () => {
     const targetId = linkedMatchId || selectedMatchId;
@@ -311,7 +384,11 @@ export default function FootballReportPage() {
     if (res.ok && res.report) {
       setForm(res.report);
       setSaveNotice('✓ Đã lưu biên bản & ảnh Face ID');
-      await loadSaved();
+      const list = await loadSaved();
+      const idx = list.findIndex((r) => r.id === res.report!.id);
+      if (idx >= 0) {
+        navigate(`/football/${idx + 1}`, { replace: true });
+      }
     } else {
       setSaveNotice('⚠ Lưu thất bại, thử lại');
     }
@@ -375,6 +452,7 @@ export default function FootballReportPage() {
           <button
             type="button"
             onClick={() => {
+              if (routeReportId) navigate('/football');
               setTab('saved');
               loadSaved();
             }}
@@ -394,8 +472,10 @@ export default function FootballReportPage() {
           <button
             type="button"
             onClick={() => {
+              setSelectedMatchId('');
               setForm(createInitialFootballReport());
               setTab('form');
+              navigate('/football');
             }}
             className="pub-btn-secondary h-9 px-3 text-xs"
           >
@@ -517,7 +597,7 @@ export default function FootballReportPage() {
                       Lấy cầu thủ có sẵn cho Đội 1 (A)
                     </label>
                     <select
-                      defaultValue=""
+                      value={findTeamByNameOrShort(form.teamAName)?.id || ''}
                       onChange={(e) => applyTeamToSide('A', e.target.value)}
                       className={inputCls}
                     >
@@ -534,7 +614,7 @@ export default function FootballReportPage() {
                       Lấy cầu thủ có sẵn cho Đội 2 (B)
                     </label>
                     <select
-                      defaultValue=""
+                      value={findTeamByNameOrShort(form.teamBName)?.id || ''}
                       onChange={(e) => applyTeamToSide('B', e.target.value)}
                       className={inputCls}
                     >
@@ -1168,17 +1248,22 @@ export default function FootballReportPage() {
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {savedReports.map((rep) => (
+                {savedReports.map((rep, idx) => (
                   <article
-                    key={rep.id}
+                    key={rep.id || idx}
                     className="rounded-xl bg-[#11141c] border border-white/10 p-4 space-y-3"
                   >
                     <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2.5">
                       <div>
-                        <div className="text-xs text-emerald-300 font-semibold">
-                          {rep.matchCode ? `Mã trận: ${rep.matchCode}` : 'Trận bóng đá'}
-                          {rep.groupName ? ` · Bảng ${rep.groupName}` : ''}
-                          {rep.fieldNumber ? ` · Sân ${rep.fieldNumber}` : ''}
+                        <div className="text-xs text-emerald-300 font-semibold flex flex-wrap items-center gap-2">
+                          <span className="px-1.5 py-0.5 rounded bg-white/10 text-[#F9F9F9] font-mono text-[10px]">
+                            /football/{idx + 1}
+                          </span>
+                          <span>
+                            {rep.matchCode ? `Mã trận: ${rep.matchCode}` : 'Trận bóng đá'}
+                            {rep.groupName ? ` · Bảng ${rep.groupName}` : ''}
+                            {rep.fieldNumber ? ` · Sân ${rep.fieldNumber}` : ''}
+                          </span>
                         </div>
                         <h3 className="text-base font-bold text-white mt-0.5">
                           {rep.teamAName}{' '}
@@ -1195,10 +1280,7 @@ export default function FootballReportPage() {
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
                         <button
                           type="button"
-                          onClick={() => {
-                            setForm(rep);
-                            setTab('form');
-                          }}
+                          onClick={() => openSavedReport(rep, idx)}
                           className="px-2.5 py-1 rounded bg-blue-600 hover:bg-blue-500 text-xs font-semibold"
                         >
                           Mở / Sửa
