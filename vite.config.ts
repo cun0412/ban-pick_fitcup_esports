@@ -44,17 +44,35 @@ function localApiPlugin(): Plugin {
           }
 
           const mod = await server.ssrLoadModule('/api/_handlers.ts');
-          const apiReq = { method: req.method || 'GET', query, body };
-          let out = { status: 404, data: { error: 'Not found' } };
+          const apiReq = {
+            method: req.method || 'GET',
+            query,
+            body,
+            headers: req.headers,
+          };
+          let out: { status: number; data: any; headers?: Record<string, string> } = {
+            status: 404,
+            data: { error: 'Not found' },
+          };
 
           if (route === 'health') out = await mod.handleHealth();
+          else if (route === 'time') out = await mod.handleTime();
+          else if (route === 'auth') out = await mod.handleAuth(apiReq);
           else if (route === 'config') out = await mod.handleConfig(apiReq);
           else if (route === 'live') out = await mod.handleLive(apiReq);
           else if (route === 'matches') out = await mod.handleMatches(apiReq);
           else if (route === 'heroes') out = await mod.handleHeroes(apiReq);
           else if (route === 'football-reports') out = await mod.handleFootballReports(apiReq);
+          else if (route === 'football-league') out = await mod.handleFootballLeague(apiReq);
+          else if (route === 'public-register') out = await mod.handlePublicRegister(apiReq);
+          else if (route === 'upload') out = await mod.handleUpload(apiReq);
 
           res.statusCode = out.status;
+          if (out.headers) {
+            for (const [k, v] of Object.entries(out.headers)) {
+              res.setHeader(k, v);
+            }
+          }
           res.setHeader('Content-Type', 'application/json; charset=utf-8');
           res.end(JSON.stringify(out.data));
         } catch (err: any) {

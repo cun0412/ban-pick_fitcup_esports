@@ -1,4 +1,74 @@
 import type { HeroRole, TeamConfig } from '../types';
+import type { HistoryEntry, Tournament, TournamentSummary } from './football/types';
+
+export type GameScope = 'lq' | 'valorant' | 'common';
+
+const authRequiredListeners = new Set<() => void>();
+
+export function onAuthRequired(fn: () => void): () => void {
+  authRequiredListeners.add(fn);
+  return () => {
+    authRequiredListeners.delete(fn);
+  };
+}
+
+function notifyIfUnauthorized(res: Response) {
+  if (res.status === 401) {
+    authRequiredListeners.forEach((fn) => fn());
+  }
+}
+
+export async function fetchAuthStatus(): Promise<{
+  pinRequired: boolean;
+  authenticated: boolean;
+}> {
+  try {
+    const res = await fetch('/api/auth', { cache: 'no-store', credentials: 'same-origin' });
+    if (res.ok) return await res.json();
+  } catch {}
+  return { pinRequired: true, authenticated: false };
+}
+
+export async function loginWithCredentials(
+  username: string,
+  password: string,
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch('/api/auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ username, password }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (res.ok) return { ok: true };
+    return { ok: false, error: json?.error || 'Tài khoản hoặc mật khẩu không đúng' };
+  } catch {
+    return { ok: false, error: 'Không thể kết nối máy chủ' };
+  }
+}
+
+export async function loginWithPin(pin: string): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch('/api/auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ pin }),
+    });
+    const json = await res.json().catch(() => ({}));
+    if (res.ok) return { ok: true };
+    return { ok: false, error: json?.error || 'Mã PIN không đúng' };
+  } catch {
+    return { ok: false, error: 'Không thể kết nối máy chủ' };
+  }
+}
+
+export async function logoutPin(): Promise<void> {
+  try {
+    await fetch('/api/auth', { method: 'DELETE', credentials: 'same-origin' });
+  } catch {}
+}
 
 export interface SavedMatchRecord {
   id: string;
@@ -46,8 +116,10 @@ export async function saveAppConfig(key: string, value: any): Promise<boolean> {
     const res = await fetch(`/api/config?key=${encodeURIComponent(key)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
       body: JSON.stringify({ key, value }),
     });
+    notifyIfUnauthorized(res);
     return res.ok;
   } catch {
     return false;
@@ -77,7 +149,7 @@ export async function fetchLiveRoom(
 
 export async function pushLiveRoom(
   room: string,
-  game: 'lq' | 'valorant',
+  game: GameScope,
   eventType: string,
   payload: any
 ): Promise<boolean> {
@@ -85,8 +157,10 @@ export async function pushLiveRoom(
     const res = await fetch(`/api/live?room=${encodeURIComponent(room)}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
       body: JSON.stringify({ room, game, event_type: eventType, payload }),
     });
+    notifyIfUnauthorized(res);
     return res.ok;
   } catch {
     return false;
@@ -117,8 +191,10 @@ export async function saveMatchRecord(
     const res = await fetch('/api/matches', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
       body: JSON.stringify(entry),
     });
+    notifyIfUnauthorized(res);
     if (res.ok) {
       const json = await res.json();
       return {
@@ -134,7 +210,9 @@ export async function deleteMatchRecord(id: string): Promise<boolean> {
   try {
     const res = await fetch(`/api/matches?id=${encodeURIComponent(id)}`, {
       method: 'DELETE',
+      credentials: 'same-origin',
     });
+    notifyIfUnauthorized(res);
     return res.ok;
   } catch {
     return false;
@@ -162,8 +240,10 @@ export async function saveHeroOverrides(
     const res = await fetch('/api/heroes', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
       body: JSON.stringify({ items }),
     });
+    notifyIfUnauthorized(res);
     return res.ok;
   } catch {
     return false;
@@ -194,8 +274,10 @@ export async function saveFootballReport<T extends { id?: string }>(
     const res = await fetch('/api/football-reports', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
       body: JSON.stringify({ id: report.id, report }),
     });
+    notifyIfUnauthorized(res);
     if (res.ok) {
       const json = await res.json();
       return {
@@ -212,8 +294,134 @@ export async function deleteFootballReport(id: string): Promise<boolean> {
   try {
     const res = await fetch(
       `/api/football-reports?id=${encodeURIComponent(id)}`,
-      { method: 'DELETE' }
+      { method: 'DELETE', credentials: 'same-origin' }
     );
+    notifyIfUnauthorized(res);
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function uploadAssetFile(
+  file: File
+): Promise<{ ok: boolean; url?: string; error?: string }> {
+  if (file.size > 4 * 1024 * 1024) {
+    return { ok: false, error: 'Ảnh vượt quá giới hạn 4MB' };
+  }
+  const dataBase64 = await new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result || ''));
+    reader.onerror = () => reject(new Error('Không đọc được tệp'));
+    reader.readAsDataURL(file);
+  }).catch(() => '');
+
+  if (!dataBase64) return { ok: false, error: 'Không đọc được tệp' };
+
+  try {
+    const res = await fetch('/api/upload', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({
+        filename: file.name,
+        contentType: file.type,
+        dataBase64,
+      }),
+    });
+    notifyIfUnauthorized(res);
+    const json = await res.json().catch(() => ({}));
+    if (res.ok && json.url) {
+      return { ok: true, url: json.url };
+    }
+    return { ok: false, error: json?.error || 'Upload thất bại' };
+  } catch {
+    return { ok: false, error: 'Lỗi kết nối khi upload' };
+  }
+}
+
+export async function fetchFootballLeagues(id?: string): Promise<{
+  tournaments: TournamentSummary[];
+  activeId: string | null;
+  tournament: Tournament | null;
+  history: HistoryEntry[];
+  storage: 'postgres' | 'memory';
+}> {
+  try {
+    const qs = id ? `?id=${encodeURIComponent(id)}` : '';
+    const res = await fetch(`/api/football-league${qs}`, {
+      cache: 'no-store',
+      credentials: 'same-origin',
+    });
+    if (res.ok) {
+      const json = await res.json();
+      return {
+        tournaments: json.tournaments || [],
+        activeId: json.activeId ?? null,
+        tournament: json.tournament ?? null,
+        history: json.history || [],
+        storage: json.storage === 'postgres' ? 'postgres' : 'memory',
+      };
+    }
+  } catch {}
+  return {
+    tournaments: [],
+    activeId: null,
+    tournament: null,
+    history: [],
+    storage: 'memory',
+  };
+}
+
+export async function saveFootballLeague(
+  tournament: Tournament,
+  history?: HistoryEntry[],
+  setActive = false
+): Promise<{ ok: boolean; tournament?: Tournament; storage: 'postgres' | 'memory'; error?: string }> {
+  try {
+    const res = await fetch('/api/football-league', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ action: 'save', tournament, history, setActive }),
+    });
+    notifyIfUnauthorized(res);
+    const json = await res.json().catch(() => ({}));
+    if (res.ok) {
+      return {
+        ok: true,
+        tournament: json.tournament,
+        storage: json.storage === 'postgres' ? 'postgres' : 'memory',
+      };
+    }
+    return { ok: false, storage: 'memory', error: json?.error || 'Lưu giải đấu thất bại' };
+  } catch {
+    return { ok: false, storage: 'memory', error: 'Mất kết nối máy chủ' };
+  }
+}
+
+export async function setActiveFootballLeague(id: string): Promise<boolean> {
+  try {
+    const res = await fetch('/api/football-league', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      body: JSON.stringify({ action: 'set-active', id }),
+    });
+    notifyIfUnauthorized(res);
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export async function deleteFootballLeague(id: string): Promise<boolean> {
+  try {
+    const res = await fetch(`/api/football-league?id=${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+      credentials: 'same-origin',
+    });
+    notifyIfUnauthorized(res);
     return res.ok;
   } catch {
     return false;

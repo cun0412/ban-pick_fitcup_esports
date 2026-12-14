@@ -137,17 +137,20 @@ export default function ValorantOverlay() {
   }, [subscribe, send]);
 
   const handleSpinFinish = () => {
-    setIsSpinning(false);
+    // Delay nhỏ 180ms để vòng quay đứng yên hoàn toàn trước khi chuyển cảnh
+    // tránh giật 1 frame khi isSpinning flip → component unmount/mount
     if (soundEnabled) playFanfare();
-    setCelebrating(true);
-    setTimeout(() => setCelebrating(false), 3200);
-
-    if (spinAnim) {
-      const won = state.maps.find((m) => m.id === spinAnim.targetMapId);
-      if (won) {
-        setWinnerSpotlight({ map: won, mapNumber: spinAnim.mapNumber });
+    setTimeout(() => {
+      setIsSpinning(false);
+      setCelebrating(true);
+      setTimeout(() => setCelebrating(false), 3200);
+      if (spinAnim) {
+        const won = state.maps.find((m) => m.id === spinAnim.targetMapId);
+        if (won) {
+          setWinnerSpotlight({ map: won, mapNumber: spinAnim.mapNumber });
+        }
       }
-    }
+    }, 180);
   };
 
   const vetoMapLookup = useMemo(() => {

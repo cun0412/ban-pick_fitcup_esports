@@ -15,6 +15,7 @@ interface LivestreamBanPickBarProps {
   scoreA: number;
   scoreB: number;
   boLabel: string;
+  blueSideTeam?: TeamSide;
   currentPhase: BPPhase | null;
   currentSlotIndex: number;
   tournamentName: string;
@@ -72,6 +73,7 @@ export default function LivestreamBanPickBar({
   scoreA,
   scoreB,
   boLabel,
+  blueSideTeam = 'A',
   currentPhase,
   currentSlotIndex,
   tournamentName,
@@ -94,7 +96,8 @@ export default function LivestreamBanPickBar({
 
   const renderBanStrip = (side: TeamSide, bans: BPSlot[]) => {
     const isLeft = side === 'A';
-    const sideAccent = isLeft ? '#2B82FF' : '#FF343F';
+    const isBlueSide = side === blueSideTeam;
+    const sideAccent = isBlueSide ? '#2B82FF' : '#FF343F';
 
     return (
       <div
@@ -185,9 +188,10 @@ export default function LivestreamBanPickBar({
 
   const renderPickColumn = (side: TeamSide, picks: BPSlot[]) => {
     const isLeft = side === 'A';
-    const teamAccent = isLeft ? '#216BFF' : '#D91C28';
-    const topEdgeNeon = isLeft ? '#38BDF8' : '#FF5A36';
-    const plateBg = isLeft
+    const isBlueSide = side === blueSideTeam;
+    const teamAccent = isBlueSide ? '#216BFF' : '#D91C28';
+    const topEdgeNeon = isBlueSide ? '#38BDF8' : '#FF5A36';
+    const plateBg = isBlueSide
       ? 'linear-gradient(180deg, #165AE0 0%, #0A2C7A 100%)'
       : 'linear-gradient(180deg, #D91D2A 0%, #750B14 100%)';
 

@@ -7,11 +7,30 @@ export default {
   theme: {
     extend: {
       fontFamily: {
+        heading: ['"Chakra Petch"', '"Be Vietnam Pro"', 'sans-serif'],
         display: ['"Chakra Petch"', '"Be Vietnam Pro"', 'sans-serif'],
         body: ['"Be Vietnam Pro"', 'sans-serif'],
         bebas: ['"Barlow Condensed"', '"Be Vietnam Pro"', 'sans-serif'],
       },
       colors: {
+        fc: {
+          bg: 'var(--color-background)',
+          surface: 'var(--color-surface)',
+          elevated: 'var(--color-surface-elevated)',
+          muted: 'var(--color-muted)',
+          fg: 'var(--color-foreground)',
+          'muted-fg': 'var(--color-muted-foreground)',
+          primary: 'var(--color-primary)',
+          'primary-light': 'var(--color-primary-light)',
+          secondary: 'var(--color-secondary)',
+          accent: 'var(--color-accent)',
+          blue: 'var(--color-team-blue)',
+          red: 'var(--color-team-red)',
+          success: 'var(--color-success)',
+          warning: 'var(--color-warning)',
+          destructive: 'var(--color-destructive)',
+          border: 'var(--color-border)',
+        },
         // Liên Quân: xanh dương – vàng kim
         lq: {
           primary: '#1a56db',

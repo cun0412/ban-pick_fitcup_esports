@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { BackButton } from '../components/ui';
 import {
   deleteMatchRecord,
   fetchMatchRecords,
@@ -77,18 +77,16 @@ export default function Matches() {
   }, [matches, filterGame, search]);
 
   return (
-    <div className="min-h-screen bg-[#0b0d14] text-[#eef0f5] font-body">
+    <div className="hub-modern min-h-screen bg-[#1A242E] text-[#F9F9F9]">
       <div className="max-w-6xl mx-auto px-6 py-8 space-y-6">
         {/* Header */}
-        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[rgba(238,240,245,0.08)] pb-5">
+        <header className="flex flex-wrap items-center justify-between gap-4 border-b border-[#343434] px-4 py-4 bg-[#0F1923]">
           <div className="flex items-center gap-3">
-            <Link
-              to="/"
-              className="h-9 px-3 rounded-lg bg-[#1a1e28] hover:bg-[#232836] border border-[rgba(238,240,245,0.1)] text-xs inline-flex items-center whitespace-nowrap shrink-0"
-            >
-              ← Trang chủ
-            </Link>
-            <h1 className="text-2xl font-semibold text-[#eef0f5]">
+            <BackButton
+              fallbackTo="/quan-tri"
+              className="h-9 px-3 rounded bg-fc-surface hover:bg-fc-elevated border border-white/10 text-xs inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 transition cursor-pointer"
+            />
+            <h1 className="text-2xl font-heading text-fc-fg tracking-wide uppercase">
               Lịch sử Ban/Pick giải đấu
             </h1>
           </div>

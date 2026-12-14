@@ -19,10 +19,10 @@ export default function OverlayWrapper({
 }: OverlayWrapperProps) {
   const [searchParams] = useSearchParams();
   const storeBg = useSettingsStore((s) => s.overlayBg);
-  const [scale, setScale] = useState(() =>
+  const [viewport, setViewport] = useState(() =>
     typeof window !== 'undefined'
-      ? Math.min(window.innerWidth / 1920, window.innerHeight / 1080)
-      : 1
+      ? { w: window.innerWidth, h: window.innerHeight }
+      : { w: 1920, h: 1080 }
   );
 
   const bgParam = searchParams.get('bg') as 'transparent' | 'chroma' | 'dark' | null;
@@ -30,27 +30,56 @@ export default function OverlayWrapper({
 
   useEffect(() => {
     const updateScale = () => {
-      const s = Math.min(window.innerWidth / 1920, window.innerHeight / 1080);
-      setScale(s);
+      setViewport({ w: window.innerWidth, h: window.innerHeight });
     };
     updateScale();
     window.addEventListener('resize', updateScale);
     return () => window.removeEventListener('resize', updateScale);
   }, []);
 
-  // Cập nhật màu nền body để khi dùng transparent/chroma trong OBS không bị nền mặc định che
+  const scale = Math.min(viewport.w / 1920, viewport.h / 1080) || 1;
+  const logicalW = Math.max(1920, Math.ceil(viewport.w / scale));
+  const logicalH = Math.max(1080, Math.ceil(viewport.h / scale));
+
+  // Cập nhật màu nền html, body, #root và ẩn thanh cuộn / con trỏ chuột trên OBS Overlay
   useEffect(() => {
-    const prevClass = document.body.className;
-    if (bgMode === 'transparent') {
-      document.body.style.background = 'transparent';
-    } else if (bgMode === 'chroma') {
-      document.body.style.background = '#00ff00';
-    } else {
-      document.body.style.background = '#090d14';
+    const html = document.documentElement;
+    const body = document.body;
+    const rootEl = document.getElementById('root');
+    const prevBodyClass = body.className;
+
+    const bgValue =
+      bgMode === 'transparent'
+        ? 'transparent'
+        : bgMode === 'chroma'
+        ? '#00ff00'
+        : 'var(--color-background, #08060A)';
+
+    html.style.setProperty('background', bgValue, 'important');
+    html.style.setProperty('overflow', 'hidden', 'important');
+    html.style.setProperty('cursor', 'none', 'important');
+
+    body.style.setProperty('background', bgValue, 'important');
+    body.style.setProperty('overflow', 'hidden', 'important');
+    body.style.setProperty('cursor', 'none', 'important');
+
+    if (rootEl) {
+      rootEl.style.setProperty('background', bgValue, 'important');
+      rootEl.style.setProperty('overflow', 'hidden', 'important');
     }
+
     return () => {
-      document.body.className = prevClass;
-      document.body.style.background = '';
+      body.className = prevBodyClass;
+      html.style.removeProperty('background');
+      html.style.removeProperty('overflow');
+      html.style.removeProperty('cursor');
+      body.style.removeProperty('background');
+      body.style.removeProperty('overflow');
+      body.style.removeProperty('cursor');
+      if (rootEl) {
+        rootEl.style.removeProperty('background');
+        rootEl.style.removeProperty('overflow');
+      }
     };
   }, [bgMode]);
 
@@ -63,24 +92,18 @@ export default function OverlayWrapper({
 
   return (
     <div
-      className={`w-screen h-screen overflow-hidden flex items-center justify-center ${bgClass}`}
+      className={`w-screen h-screen overflow-hidden ${bgClass}`}
     >
       <div
-        className="relative overflow-hidden shrink-0"
+        className={`overlay-container relative overflow-hidden ${className}`}
         style={{
-          width: `${1920 * scale}px`,
-          height: `${1080 * scale}px`,
+          width: `${logicalW}px`,
+          height: `${logicalH}px`,
+          transform: `scale(${scale})`,
+          transformOrigin: 'top left',
         }}
       >
-        <div
-          className={`overlay-container relative overflow-hidden ${className}`}
-          style={{
-            transform: `scale(${scale})`,
-            transformOrigin: 'top left',
-          }}
-        >
-          {children}
-        </div>
+        {children}
       </div>
     </div>
   );

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { Dices, Save, Shield } from 'lucide-react';
+import { BackButton } from '../../components/ui';
 import { AnimatePresence, motion } from 'framer-motion';
 import VetoPanel from '../../components/valorant/VetoPanel';
 import SpinWheel from '../../components/valorant/SpinWheel';
@@ -280,83 +282,53 @@ export default function ValorantControl() {
     val.preSpinBans.length % 2 === 0 ? 'A' : 'B';
 
   return (
-    <div className="min-h-screen bg-[#0b1017] text-white flex flex-col">
+    <div className="hub-modern min-h-screen bg-[#1A242E] text-[#F9F9F9] flex flex-col">
       {/* Header */}
-      <header className="border-b border-white/10 bg-[#0f1923]/95 backdrop-blur px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <header className="border-b border-[#343434] bg-[#0F1923] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <Link
-            to="/"
-            className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-xs font-semibold text-gray-300 whitespace-nowrap"
-          >
-            ← Trang chủ
-          </Link>
-          <h1 className="font-display font-black text-lg tracking-wider text-[#ff4655]">
+          <BackButton fallbackTo="/quan-tri" />
+          <h1 className="font-heading text-lg tracking-wider text-fc-accent uppercase">
             VALORANT BAN/PICK &amp; QUAY MAP
           </h1>
         </div>
 
         {/* Chuyển Tab VETO | QUAY MAP */}
-        <div className="flex bg-black/50 p-1 rounded-xl border border-white/10">
+        <div className="flex bg-black/50 p-1 rounded border border-white/10">
           <button
             type="button"
             onClick={() => val.setMode('veto')}
-            className={`px-4 py-1.5 rounded-lg font-display font-bold text-xs tracking-wider transition ${
+            className={`px-4 py-1.5 rounded font-heading text-xs tracking-wider transition inline-flex items-center gap-1.5 cursor-pointer ${
               val.mode === 'veto'
-                ? 'bg-[#ff4655] text-white shadow'
-                : 'text-gray-400 hover:text-white'
+                ? 'bg-fc-accent text-white shadow'
+                : 'text-fc-muted-fg hover:text-white'
             }`}
           >
-            🛡️ CHẾ ĐỘ VETO
+            <Shield className="w-3.5 h-3.5" />
+            CHẾ ĐỘ VETO
           </button>
           <button
             type="button"
             onClick={() => val.setMode('spin')}
-            className={`px-4 py-1.5 rounded-lg font-display font-bold text-xs tracking-wider transition ${
+            className={`px-4 py-1.5 rounded font-heading text-xs tracking-wider transition inline-flex items-center gap-1.5 cursor-pointer ${
               val.mode === 'spin'
-                ? 'bg-gradient-to-r from-[#ff4655] to-amber-500 text-white shadow'
-                : 'text-gray-400 hover:text-white'
+                ? 'bg-fc-primary text-black shadow'
+                : 'text-fc-muted-fg hover:text-white'
             }`}
           >
-            🎰 QUAY MAP
+            <Dices className="w-3.5 h-3.5" />
+            QUAY MAP
           </button>
         </div>
 
-        {/* Overlay & Copy */}
+        {/* Lưu trận & Biên bản (các link Overlay nằm trong menu Hamburger góc trái) */}
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={settings.overlayBg}
-            onChange={(e) =>
-              settings.setOverlayBg(e.target.value as 'transparent' | 'chroma' | 'dark')
-            }
-            className="bg-black/50 border border-white/15 rounded-lg px-2 py-1.5 text-xs text-gray-200"
-          >
-            <option value="transparent">Nền trong suốt</option>
-            <option value="chroma">Nền xanh lá (Chroma)</option>
-            <option value="dark">Nền tối</option>
-          </select>
-
-          <button
-            type="button"
-            onClick={() => window.open(overlayUrl, '_blank')}
-            className="px-3 py-1.5 rounded-lg bg-[#ff4655] hover:bg-rose-500 text-xs font-display font-bold"
-          >
-            📺 Mở Overlay
-          </button>
-
-          <button
-            type="button"
-            onClick={copyOverlayLink}
-            className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold"
-          >
-            {copied ? '✓ Đã copy' : '📋 Copy link'}
-          </button>
-
           <button
             type="button"
             onClick={handleSaveMatch}
-            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold"
+            className="px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer"
           >
-            {saveNotice || '💾 Lưu trận'}
+            <Save className="w-3.5 h-3.5" />
+            {saveNotice || 'Lưu trận'}
           </button>
 
           <button
@@ -448,7 +420,7 @@ export default function ValorantControl() {
               <button
                 type="button"
                 onClick={() => setShowMapPoolModal(true)}
-                className="w-full py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold"
+                className="w-full px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold"
               >
                 🗺️ Cấu hình Map Pool ({val.maps.filter((m) => m.enabled).length}/{val.maps.length})
               </button>
@@ -457,7 +429,7 @@ export default function ValorantControl() {
                 <button
                   type="button"
                   onClick={openVetoOrderModal}
-                  className="w-full py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold"
+                  className="w-full px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold"
                 >
                   ✏️ Sửa trình tự Veto thủ công
                 </button>
@@ -467,14 +439,14 @@ export default function ValorantControl() {
                 <button
                   type="button"
                   onClick={() => setCoinFlipMode('team')}
-                  className="py-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/30 text-amber-300 text-xs font-semibold"
+                  className="px-2.5 py-2 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/30 text-amber-300 text-xs font-semibold"
                 >
                   🪙 Quay chọn đội
                 </button>
                 <button
                   type="button"
                   onClick={() => setCoinFlipMode('side')}
-                  className="py-2 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/30 text-cyan-300 text-xs font-semibold"
+                  className="px-2.5 py-2 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-400/30 text-cyan-300 text-xs font-semibold"
                 >
                   ⚔️ Quay chọn bên
                 </button>
@@ -490,14 +462,14 @@ export default function ValorantControl() {
                 settings.swapTeams();
                 val.swapVetoTeams();
               }}
-              className="py-2 rounded-lg bg-white/10 hover:bg-white/20 font-semibold"
+              className="px-2.5 py-2 rounded-lg bg-white/10 hover:bg-white/20 font-semibold"
             >
               ⇄ Đổi bên A/B
             </button>
             <button
               type="button"
               onClick={settings.toggleSound}
-              className={`py-2 rounded-lg font-semibold ${
+              className={`px-2.5 py-2 rounded-lg font-semibold ${
                 settings.soundEnabled
                   ? 'bg-emerald-500/20 text-emerald-300'
                   : 'bg-white/5 text-gray-400'

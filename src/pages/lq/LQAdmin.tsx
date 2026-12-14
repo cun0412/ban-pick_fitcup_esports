@@ -187,9 +187,10 @@ export default function LQAdmin() {
   const duplicateNames = useMemo(() => {
     const map = new Map<string, LQHero[]>();
     heroes.forEach((h) => {
-      const list = map.get(h.name) || [];
+      const baseName = h.name.replace(/\s*\(\d+\)$/, '');
+      const list = map.get(baseName) || [];
       list.push(h);
-      map.set(h.name, list);
+      map.set(baseName, list);
     });
     return [...map.entries()].filter(([, list]) => list.length > 1);
   }, [heroes]);
@@ -197,22 +198,22 @@ export default function LQAdmin() {
   const unassignedCount = heroes.filter((h) => !h.role).length;
 
   return (
-    <div className="min-h-screen bg-[#070b14] text-white p-4 md:p-6">
+    <div className="hub-modern min-h-screen bg-[#1A242E] text-[#F9F9F9] p-4 md:p-6">
       <div className="max-w-7xl mx-auto space-y-5">
-        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
+        <header className="flex flex-wrap items-center justify-between gap-3 border-b border-[#343434] px-4 py-3 bg-[#0F1923]">
           <div className="flex items-center gap-3">
             <Link
               to="/lq/control"
-              className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold"
+              className="px-3 py-1.5 rounded bg-white/10 hover:bg-white/20 text-xs font-semibold transition"
             >
               ← Về Ban/Pick
             </Link>
             <div>
-              <h1 className="font-display font-bold text-xl text-amber-300">
+              <h1 className="font-heading text-xl text-fc-primary tracking-wide uppercase">
                 QUẢN TRỊ TƯỚNG LIÊN QUÂN ({heroes.length})
               </h1>
-              <p className="text-xs text-gray-400">
-                Chưa gán vai trò: <strong className="text-white">{unassignedCount}</strong>
+              <p className="text-xs text-fc-muted-fg">
+                Chưa gán vai trò: <strong className="text-fc-fg tabular-nums">{unassignedCount}</strong>
               </p>
             </div>
           </div>
@@ -238,15 +239,30 @@ export default function LQAdmin() {
               📋 BÁO CÁO DỮ LIỆU TƯỚNG
             </div>
             {duplicateNames.length > 0 && (
-              <div>
-                <span className="text-gray-300 font-semibold">Tên trùng nhau: </span>
+              <div className="space-y-1.5">
+                <div className="text-amber-200 font-semibold">
+                  Phát hiện tướng trùng tên — hệ thống tự gắn số phân biệt khi cùng hiển thị, hoặc bạn có thể ẩn bớt một bản:
+                </div>
                 {duplicateNames.map(([name, list]) => (
-                  <span
-                    key={name}
-                    className="inline-block mr-2 px-2 py-0.5 rounded bg-amber-500/20 text-amber-200"
-                  >
-                    {name} ({list.map((x) => x.id).join(', ')})
-                  </span>
+                  <div key={name} className="flex flex-wrap items-center gap-2">
+                    <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-200 font-semibold">
+                      {name}
+                    </span>
+                    {list.map((item) => (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => saveSingleOverride(item.id, { visible: !item.visible })}
+                        className={`px-2 py-0.5 rounded border text-[11px] transition ${
+                          item.visible
+                            ? 'bg-white/5 border-white/15 text-gray-200 hover:bg-red-500/20 hover:border-red-400/50'
+                            : 'bg-red-950/40 border-red-500/30 text-red-300'
+                        }`}
+                      >
+                        {item.id} ({item.role || 'Chưa gán'}) · {item.visible ? 'Đang hiện — Bấm để ẩn' : 'Đã ẩn — Bấm để hiện'}
+                      </button>
+                    ))}
+                  </div>
                 ))}
               </div>
             )}

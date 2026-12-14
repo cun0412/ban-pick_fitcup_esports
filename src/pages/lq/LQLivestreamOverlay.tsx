@@ -49,6 +49,7 @@ export default function LQLivestreamOverlay() {
             scoreA={state.scoreA ?? 0}
             scoreB={state.scoreB ?? 0}
             boLabel={state.boLabel || 'BO1'}
+            blueSideTeam={state.blueSideTeam || 'A'}
             currentPhase={currentPhase}
             currentSlotIndex={currentSlotIndex}
             tournamentName={state.tournamentName}

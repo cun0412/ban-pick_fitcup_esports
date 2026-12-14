@@ -8,6 +8,10 @@ import {
   type ReportVenueMode,
   type ReportWinMode,
 } from '../../utils/matchReport';
+import {
+  fetchPublicRegistrations,
+  syncResultToSheetMatches,
+} from '../../lib/publicHub';
 
 interface MatchReportModalProps {
   open: boolean;
@@ -25,12 +29,88 @@ export default function MatchReportModal({
   onClose,
 }: MatchReportModalProps) {
   const [form, setForm] = useState<MatchReportData | null>(initialData);
+  const [publishing, setPublishing] = useState(false);
+  const [publishNotice, setPublishNotice] = useState<string | null>(null);
 
   useEffect(() => {
     if (open && initialData) {
       setForm(initialData);
+      setPublishNotice(null);
+      const disc = initialData.game === 'valorant' ? 'valorant' : 'lq';
+      fetchPublicRegistrations().then((regs) => {
+        const approved = regs.filter((r) => r.status === 'approved' && r.discipline === disc);
+        const matchReg = (name: string) => {
+          const k = name.trim().toLowerCase();
+          return approved.find(
+            (r) => r.teamName.trim().toLowerCase() === k || r.shortName.trim().toLowerCase() === k
+          );
+        };
+        const regA = matchReg(initialData.teamAName);
+        const regB = matchReg(initialData.teamBName);
+        setForm((prev) => {
+          if (!prev) return prev;
+          const hasA = prev.playersA.some((p) => p.fullName.trim());
+          const hasB = prev.playersB.some((p) => p.fullName.trim());
+          return {
+            ...prev,
+            ...(!hasA && regA?.players?.length
+              ? {
+                  playersA: regA.players.map((p) => ({
+                    fullName: p.fullName,
+                    inGameTag: p.position || '',
+                  })),
+                }
+              : {}),
+            ...(!hasB && regB?.players?.length
+              ? {
+                  playersB: regB.players.map((p) => ({
+                    fullName: p.fullName,
+                    inGameTag: p.position || '',
+                  })),
+                }
+              : {}),
+          };
+        });
+      });
     }
   }, [open, initialData]);
+
+  const handlePublishToWeb = async () => {
+    if (!form || publishing) return;
+    const s1 = Number(form.finalScoreA || 0);
+    const s2 = Number(form.finalScoreB || 0);
+    if (
+      !window.confirm(
+        `Áp dụng kết quả từ biên bản (${form.teamAName} ${s1} - ${s2} ${form.teamBName}) lên lịch & BXH công khai?`
+      )
+    ) {
+      return;
+    }
+    setPublishing(true);
+    setPublishNotice(null);
+    const summaryParts = form.games
+      .filter((g) => g.mapOrSides || g.scoreA || g.scoreB || g.winner)
+      .map((g) => {
+        const sc = g.scoreA || g.scoreB ? ` (${g.scoreA || 0}-${g.scoreB || 0})` : '';
+        return `Ván ${g.gameNumber}${g.mapOrSides ? `: ${g.mapOrSides}` : ''}${sc}`;
+      });
+    const ok = await syncResultToSheetMatches({
+      discipline: form.game === 'valorant' ? 'valorant' : 'lq',
+      team1: form.teamAName,
+      team2: form.teamBName,
+      score1: Number.isFinite(s1) ? s1 : 0,
+      score2: Number.isFinite(s2) ? s2 : 0,
+      groupName: form.groupName ? `Bảng ${form.groupName}` : undefined,
+      status: 'Kết thúc',
+      banPickSummary: summaryParts.join(' · ') || undefined,
+    });
+    setPublishing(false);
+    setPublishNotice(
+      ok
+        ? '✓ Đã lưu & cập nhật tỉ số, diễn biến Ban/Pick lên Web!'
+        : 'Không thể đồng bộ lên server.'
+    );
+  };
 
   if (!open || !form) return null;
 
@@ -729,27 +809,40 @@ export default function MatchReportModal({
 
         {/* Footer nút xuất */}
         <div className="px-6 py-4 border-t border-white/10 bg-[#0a101d] flex flex-wrap items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold"
-          >
-            Đóng
-          </button>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-semibold"
+            >
+              Đóng
+            </button>
+            {publishNotice && (
+              <span className="text-xs font-semibold text-emerald-300">{publishNotice}</span>
+            )}
+          </div>
           <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={publishing}
+              onClick={handlePublishToWeb}
+              className="px-4 py-2 rounded-xl bg-[#FF4655] hover:bg-[#FF6B77] text-[#0F1923] text-xs font-display font-bold disabled:opacity-50 cursor-pointer"
+            >
+              {publishing ? 'Đang đồng bộ...' : 'Áp dụng kết quả lên Web'}
+            </button>
             <button
               type="button"
               onClick={() => printMatchReportPdf(form)}
               className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-xs font-display font-bold"
             >
-              🖨️ In / Lưu PDF
+              In / Lưu PDF
             </button>
             <button
               type="button"
               onClick={() => downloadMatchReportDoc(form)}
               className="px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-display font-bold shadow-lg"
             >
-              📝 Tải file Word (.doc)
+              Tải file Word (.doc)
             </button>
           </div>
         </div>

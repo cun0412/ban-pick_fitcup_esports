@@ -2,6 +2,54 @@
 @tailwind components;
 @tailwind utilities;
 
+/* ===== FITCUP Design Tokens ===== */
+:root {
+  --color-primary: #FF8C00;
+  --color-primary-light: #FFB800;
+  --color-on-primary: #000000;
+  --color-secondary: #2B82FF;
+  --color-on-secondary: #FFFFFF;
+  --color-accent: #FF343F;
+  --color-on-accent: #FFFFFF;
+
+  --color-background: #08060A;
+  --color-surface: #120E14;
+  --color-surface-elevated: #1A1520;
+  --color-foreground: #E8E4EC;
+  --color-muted: #1E1A24;
+  --color-muted-foreground: #8A8494;
+
+  --color-border: rgba(255, 255, 255, 0.11);
+  --color-border-accent: rgba(255, 140, 0, 0.4);
+
+  --color-destructive: #EF4444;
+  --color-on-destructive: #FFFFFF;
+  --color-success: #22C55E;
+  --color-warning: #F59E0B;
+
+  --color-team-blue: #2B82FF;
+  --color-team-red: #FF343F;
+  --color-ring: #FF8C00;
+
+  --font-heading: "Chakra Petch", "Be Vietnam Pro", sans-serif;
+  --font-body: "Be Vietnam Pro", sans-serif;
+}
+
+.font-heading {
+  font-weight: 700;
+}
+
+/* Focus visible ring for accessibility */
+*:focus-visible {
+  outline: 2px solid var(--color-ring);
+  outline-offset: 2px;
+}
+
+/* Tabular numbers utility */
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
 /* ===== Scrollbar ===== */
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
@@ -11,7 +59,17 @@
 /* ===== Overlay: ẩn scrollbar, nền trong suốt khi cần ===== */
 .overlay-transparent { background: transparent !important; }
 .overlay-chroma { background: #00ff00 !important; }
-.overlay-dark { background: #090d14 !important; }
+.overlay-dark { background: var(--color-background, #08060A) !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  body:not(:has(.overlay-container)) *,
+  body:not(:has(.overlay-container)) *::before,
+  body:not(:has(.overlay-container)) *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
 
 /* ===== Glassmorphism ===== */
 .glass {
@@ -145,4 +203,244 @@
 .hero-disabled {
   filter: grayscale(80%) brightness(0.4);
   pointer-events: none;
+}
+
+/* ===== Figma FITCUP Public Hub Tokens ===== */
+:root {
+  --hub-canvas: #1A242E;
+  --hub-deep: #0F1923;
+  --hub-paper: #ECE8E1;
+  --hub-ink: #F9F9F9;
+  --hub-primary: #FF4655;
+  --hub-surface-1: #212E3B;
+  --hub-surface-2: #2A3948;
+  --hub-muted: #A3ABB3;
+}
+
+.font-anton {
+  font-family: 'Anton', 'Barlow Condensed', sans-serif;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.pub-root {
+  font-family: 'Inter', 'Be Vietnam Pro', sans-serif;
+}
+
+.pub-ui {
+  font-family: 'Barlow', 'Inter', sans-serif;
+}
+
+@layer components {
+  .pub-btn-primary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 12px 20px;
+    background-color: #FF4655;
+    color: #0F1923;
+    font-family: 'Barlow', 'Inter', sans-serif;
+    font-weight: 700;
+    font-size: 13px;
+    line-height: 18px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    border-radius: 0px;
+    white-space: nowrap;
+    transition: background-color 150ms ease, transform 100ms ease;
+    cursor: pointer;
+  }
+  .pub-btn-primary:hover {
+    background-color: #FF6B77;
+  }
+
+  .pub-btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 12px 20px;
+    background-color: #0F1923;
+    color: #F9F9F9;
+    border: 1px solid #343434;
+    font-family: 'Barlow', 'Inter', sans-serif;
+    font-weight: 700;
+    font-size: 13px;
+    line-height: 18px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    border-radius: 0px;
+    white-space: nowrap;
+    transition: background-color 150ms ease, border-color 150ms ease;
+    cursor: pointer;
+  }
+  .pub-btn-secondary:hover {
+    background-color: #212E3B;
+    border-color: #526375;
+  }
+}
+
+/* ===== Đồng bộ giao diện các trang điều khiển/công cụ cũ theo phong cách web mới (#1A242E / #0F1923 / #212E3B / #FF4655) ===== */
+.hub-modern {
+  --color-background: #1A242E;
+  --color-surface: #0F1923;
+  --color-surface-elevated: #212E3B;
+  --color-foreground: #F9F9F9;
+  --color-muted: #212E3B;
+  --color-muted-foreground: #A3ABB3;
+  --color-primary: #FF4655;
+  --color-primary-light: #FF6B77;
+  --color-on-primary: #0F1923;
+  --color-border: #343434;
+  --color-border-accent: rgba(255, 70, 85, 0.45);
+  --color-ring: #FF4655;
+  font-family: 'Inter', 'Be Vietnam Pro', sans-serif;
+  background-color: #1A242E;
+  color: #F9F9F9;
+}
+
+.hub-modern .font-heading {
+  font-family: 'Barlow', 'Inter', sans-serif;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.hub-modern h1 {
+  font-family: 'Anton', 'Barlow Condensed', sans-serif !important;
+  font-weight: 400 !important;
+  letter-spacing: 0.01em !important;
+  color: #F9F9F9 !important;
+}
+
+.hub-modern header {
+  background-color: #0F1923 !important;
+  border-color: #343434 !important;
+}
+
+.hub-modern .fc-chamfer,
+.hub-modern .fc-chamfer-sm,
+.hub-modern .rounded,
+.hub-modern .rounded-md,
+.hub-modern .rounded-lg,
+.hub-modern .rounded-xl {
+  border-radius: 0px !important;
+}
+
+.hub-modern .fc-chamfer,
+.hub-modern .fc-chamfer-sm {
+  clip-path: none !important;
+}
+
+.hub-modern .bg-fc-surface,
+.hub-modern .bg-black\/40,
+.hub-modern .bg-black\/35,
+.hub-modern .bg-black\/30,
+.hub-modern .bg-black\/25 {
+  background-color: #212E3B !important;
+}
+
+.hub-modern .bg-black\/50,
+.hub-modern .bg-black\/45,
+.hub-modern .bg-black\/60 {
+  background-color: #0F1923 !important;
+}
+
+.hub-modern .border-white\/10,
+.hub-modern .border-white\/15,
+.hub-modern .border-white\/20 {
+  border-color: #343434 !important;
+}
+
+.hub-modern input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]),
+.hub-modern select,
+.hub-modern textarea {
+  background-color: #0F1923 !important;
+  border-color: #343434 !important;
+  color: #F9F9F9 !important;
+  border-radius: 0px !important;
+}
+
+.hub-modern input:not([type="checkbox"]):not([type="radio"]):not([type="color"]):not([type="range"]):focus,
+.hub-modern select:focus,
+.hub-modern textarea:focus {
+  border-color: #FF4655 !important;
+  outline: none !important;
+}
+
+.hub-modern .text-amber-400,
+.hub-modern .text-amber-300,
+.hub-modern .text-emerald-300,
+.hub-modern .text-emerald-400 {
+  color: #F9F9F9 !important;
+}
+
+.hub-modern .text-fc-primary,
+.hub-modern .text-fc-accent {
+  color: #FF4655 !important;
+}
+
+.hub-modern .bg-amber-500,
+.hub-modern .bg-amber-600,
+.hub-modern .bg-emerald-600 {
+  background-color: #FF4655 !important;
+  color: #0F1923 !important;
+  font-weight: 700 !important;
+}
+
+.hub-modern .bg-amber-500:hover,
+.hub-modern .bg-amber-600:hover,
+.hub-modern .bg-emerald-600:hover {
+  background-color: #FF6B77 !important;
+}
+
+.hub-modern .bg-blue-600\/30,
+.hub-modern .bg-blue-600\/40 {
+  background-color: #0F1923 !important;
+  border-color: #343434 !important;
+  color: #F9F9F9 !important;
+}
+
+.hub-modern .bg-blue-600\/30:hover,
+.hub-modern .bg-blue-600\/40:hover {
+  background-color: #2A3948 !important;
+  border-color: #FF4655 !important;
+}
+
+/* ===== Hero Showcase Animations ===== */
+@keyframes heroFloatSlow {
+  0%, 100% { transform: translateY(0px) scale(1); }
+  50% { transform: translateY(-6px) scale(1.018); }
+}
+
+@keyframes heroFadeIn {
+  from { opacity: 0; transform: translateX(18px) scale(0.96); }
+  to { opacity: 1; transform: translateX(0) scale(1); }
+}
+
+@keyframes heroFadeOut {
+  from { opacity: 1; transform: translateX(0) scale(1); }
+  to { opacity: 0; transform: translateX(-14px) scale(0.96); }
+}
+
+@keyframes heroKenBurns {
+  0% { transform: scale(1.02) translate(0, 0); }
+  100% { transform: scale(1.12) translate(-1.5%, -1.5%); }
+}
+
+@keyframes heroAuraPulse {
+  0%, 100% { opacity: 0.35; transform: scale(0.95); }
+  50% { opacity: 0.65; transform: scale(1.08); }
+}
+
+@keyframes heroSparkRise {
+  0% { transform: translateY(18px) scale(0.7); opacity: 0; }
+  25% { opacity: 0.85; }
+  80% { opacity: 0.55; }
+  100% { transform: translateY(-95px) scale(1.1); opacity: 0; }
+}
+
+@keyframes pitchPulse {
+  0%, 100% { opacity: 0.16; }
+  50% { opacity: 0.32; }
 }

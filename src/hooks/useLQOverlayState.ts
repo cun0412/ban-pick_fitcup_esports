@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useBroadcast } from './useBroadcast';
+import { useAudio } from './useAudio';
 import { fetchHeroOverrides } from '../lib/api';
+import { getServerNow, syncServerTime } from '../lib/serverTime';
 import { buildMergedHeroes } from '../stores/lqStore';
 import { useSettingsStore } from '../stores/settingsStore';
 import { LQ_DEFAULT_PHASES } from '../data/defaults';
@@ -23,6 +25,7 @@ export interface LQOverlayPayload {
   scoreA?: number;
   scoreB?: number;
   boLabel?: string;
+  blueSideTeam?: 'A' | 'B';
   tournamentName: string;
   roundName: string;
   timerSeconds: number;
@@ -30,6 +33,7 @@ export interface LQOverlayPayload {
   timerRunning?: boolean;
   timerDeadline?: number | null;
   timerEnabled: boolean;
+  soundEnabled?: boolean;
   overlayBg?: 'transparent' | 'chroma' | 'dark';
 }
 
@@ -68,17 +72,31 @@ function getDefaultOverlayState(): LQOverlayPayload {
 export function useLQOverlayState(defaultBgFallback: 'transparent' | 'dark' = 'dark') {
   const [searchParams] = useSearchParams();
   const { send, subscribe } = useBroadcast('lq-channel', { remoteListen: true });
+  const { playBan, playPick, playSelect, playFanfare, playTick } = useAudio();
   const [state, setState] = useState<LQOverlayPayload>(getDefaultOverlayState);
   const [heroes, setHeroes] = useState<LQHero[]>(() => buildMergedHeroes());
   const [displaySeconds, setDisplaySeconds] = useState<number>(30);
   const lastHeroesVersionRef = useRef<number>(0);
+  const hasSyncedOnceRef = useRef(false);
+  const prevSnapshotRef = useRef<{
+    banCount: number;
+    pickCount: number;
+    isComplete: boolean;
+    selectedHeroId: string | null;
+  }>({
+    banCount: 0,
+    pickCount: 0,
+    isComplete: false,
+    selectedHeroId: null,
+  });
 
   const bgParam = searchParams.get('bg') as 'transparent' | 'chroma' | 'dark' | null;
   const effectiveBg = bgParam || state.overlayBg || defaultBgFallback;
 
-  // Tải override tướng từ Backend một lần khi mở Overlay
+  // Tải override tướng & đồng bộ giờ server một lần khi mở Overlay
   useEffect(() => {
     let active = true;
+    syncServerTime();
     fetchHeroOverrides().then((ov) => {
       if (active) setHeroes(buildMergedHeroes(ov));
     });
@@ -108,6 +126,37 @@ export function useLQOverlayState(defaultBgFallback: 'transparent' | 'dark' = 'd
     const unsub = subscribe((msg) => {
       if (msg.type === 'lq-sync' && msg.payload) {
         const next = msg.payload as LQOverlayPayload;
+        const banCount =
+          next.bansA.filter((s) => s.heroId).length +
+          next.bansB.filter((s) => s.heroId).length;
+        const pickCount =
+          next.picksA.filter((s) => s.heroId).length +
+          next.picksB.filter((s) => s.heroId).length;
+        const nextSelected = next.selectedHeroId ?? null;
+        const soundOn = next.soundEnabled !== false;
+
+        if (hasSyncedOnceRef.current && soundOn) {
+          const prev = prevSnapshotRef.current;
+          if (banCount > prev.banCount) {
+            playBan();
+          } else if (pickCount > prev.pickCount) {
+            playPick();
+          } else if (nextSelected && nextSelected !== prev.selectedHeroId) {
+            playSelect();
+          }
+          if (next.isComplete && !prev.isComplete) {
+            window.setTimeout(() => playFanfare(), 260);
+          }
+        }
+
+        hasSyncedOnceRef.current = true;
+        prevSnapshotRef.current = {
+          banCount,
+          pickCount,
+          isComplete: next.isComplete,
+          selectedHeroId: nextSelected,
+        };
+
         setState(next);
         if (Array.isArray(next.heroes) && next.heroes.length > 0) {
           setHeroes(next.heroes);
@@ -134,7 +183,7 @@ export function useLQOverlayState(defaultBgFallback: 'transparent' | 'dark' = 'd
     const update = () => {
       const remain = Math.max(
         0,
-        Math.ceil(((state.timerDeadline ?? 0) - Date.now()) / 1000)
+        Math.ceil(((state.timerDeadline ?? 0) - getServerNow()) / 1000)
       );
       setDisplaySeconds(remain);
     };
@@ -143,6 +192,20 @@ export function useLQOverlayState(defaultBgFallback: 'transparent' | 'dark' = 'd
     const id = window.setInterval(update, 100);
     return () => clearInterval(id);
   }, [state.timerRunning, state.timerDeadline, state.timerSeconds, state.isComplete]);
+
+  // Tiếng tick 5 giây cuối trên Overlay
+  useEffect(() => {
+    if (
+      state.soundEnabled !== false &&
+      state.timerEnabled &&
+      state.timerRunning &&
+      !state.isComplete &&
+      displaySeconds > 0 &&
+      displaySeconds <= 5
+    ) {
+      playTick();
+    }
+  }, [state.soundEnabled, state.timerEnabled, state.timerRunning, state.isComplete, displaySeconds, playTick]);
 
   const currentPhase =
     !state.isComplete && state.currentPhaseIndex < state.phases.length

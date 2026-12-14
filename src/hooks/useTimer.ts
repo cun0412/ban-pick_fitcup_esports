@@ -1,8 +1,9 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
+import { getServerNow, syncServerTime } from '../lib/serverTime';
 
 /**
- * Hook đồng hồ đếm ngược chuẩn theo mốc thời gian thực (deadline timestamp),
- * không bị trôi/lag khi tab chạy nền hoặc đồng bộ qua mạng.
+ * Hook đồng hồ đếm ngược chuẩn theo mốc thời gian server (deadline timestamp),
+ * không bị trôi/lag khi tab chạy nền hoặc đồng bộ qua máy OBS lệch giờ.
  */
 export function useTimer(maxSeconds: number, onExpire?: () => void) {
   const [seconds, setSeconds] = useState(maxSeconds);
@@ -16,6 +17,10 @@ export function useTimer(maxSeconds: number, onExpire?: () => void) {
   const expireCbRef = useRef(onExpire);
   expireCbRef.current = onExpire;
 
+  useEffect(() => {
+    syncServerTime();
+  }, []);
+
   const start = useCallback(
     (overrideSeconds?: number) => {
       const base =
@@ -24,7 +29,7 @@ export function useTimer(maxSeconds: number, onExpire?: () => void) {
           : secondsRef.current > 0
           ? secondsRef.current
           : maxSeconds;
-      const dl = Date.now() + base * 1000;
+      const dl = getServerNow() + base * 1000;
       deadlineRef.current = dl;
       secondsRef.current = base;
       setDeadline(dl);
@@ -37,7 +42,7 @@ export function useTimer(maxSeconds: number, onExpire?: () => void) {
 
   const pause = useCallback(() => {
     const remain = deadlineRef.current
-      ? Math.max(0, Math.ceil((deadlineRef.current - Date.now()) / 1000))
+      ? Math.max(0, Math.ceil((deadlineRef.current - getServerNow()) / 1000))
       : secondsRef.current;
     deadlineRef.current = null;
     secondsRef.current = remain;
@@ -65,7 +70,7 @@ export function useTimer(maxSeconds: number, onExpire?: () => void) {
 
     const tick = () => {
       if (!deadlineRef.current) return;
-      const remain = Math.max(0, Math.ceil((deadlineRef.current - Date.now()) / 1000));
+      const remain = Math.max(0, Math.ceil((deadlineRef.current - getServerNow()) / 1000));
       secondsRef.current = remain;
       setSeconds(remain);
       if (remain <= 0) {

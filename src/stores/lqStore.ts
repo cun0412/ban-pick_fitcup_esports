@@ -28,7 +28,7 @@ export function buildMergedHeroes(
   overrides: Record<string, HeroOverride> = {}
 ): LQHero[] {
   const base = lqHeroesRaw as LQHero[];
-  return base.map((h) => {
+  const merged = base.map((h) => {
     const ov = overrides[h.id];
     return {
       ...h,
@@ -36,6 +36,23 @@ export function buildMergedHeroes(
       visible: ov?.visible !== undefined ? ov.visible : h.visible !== false,
       image: ov?.image || h.image,
     };
+  });
+
+  // Phân biệt tên nếu nhiều tướng đang hiển thị bị trùng tên (VD: Flowborn / Flowborn (2))
+  const visibleNameCount = new Map<string, number>();
+  for (const h of merged) {
+    if (h.visible !== false) {
+      visibleNameCount.set(h.name, (visibleNameCount.get(h.name) || 0) + 1);
+    }
+  }
+  const seenVisible = new Map<string, number>();
+  return merged.map((h) => {
+    if (h.visible === false || (visibleNameCount.get(h.name) || 0) <= 1) {
+      return h;
+    }
+    const idx = (seenVisible.get(h.name) || 0) + 1;
+    seenVisible.set(h.name, idx);
+    return idx === 1 ? h : { ...h, name: `${h.name} (${idx})` };
   });
 }
 
@@ -54,6 +71,10 @@ interface PersistedLQState {
   scoreA: number;
   scoreB: number;
   boLabel: string;
+  blueSideTeam: TeamSide;
+  fearlessMode: boolean;
+  fearlessLockedA: string[];
+  fearlessLockedB: string[];
   timerMax: number;
   timerAutoSkip: boolean;
   isComplete: boolean;
@@ -79,6 +100,10 @@ function extractPersisted(s: LQStore): PersistedLQState {
     scoreA: s.scoreA,
     scoreB: s.scoreB,
     boLabel: s.boLabel,
+    blueSideTeam: s.blueSideTeam,
+    fearlessMode: s.fearlessMode,
+    fearlessLockedA: s.fearlessLockedA,
+    fearlessLockedB: s.fearlessLockedB,
     timerMax: s.timerMax,
     timerAutoSkip: s.timerAutoSkip,
     isComplete: s.isComplete,
@@ -104,6 +129,10 @@ export interface LQStore extends PersistedLQState {
   setScoreA: (score: number) => void;
   setScoreB: (score: number) => void;
   setBoLabel: (bo: string) => void;
+  setBlueSideTeam: (team: TeamSide) => void;
+  setFearlessMode: (v: boolean) => void;
+  commitGameAndNext: () => void;
+  clearFearlessLocks: () => void;
   setPlayerName: (team: TeamSide, index: number, name: string) => void;
   swapSidesSlots: () => void;
   getCurrentPhase: () => BPPhase | null;
@@ -121,6 +150,10 @@ export const useLQStore = create<LQStore>((set, get) => ({
   scoreA: 0,
   scoreB: 0,
   boLabel: 'BO1',
+  blueSideTeam: 'A',
+  fearlessMode: false,
+  fearlessLockedA: [],
+  fearlessLockedB: [],
   timerMax: 30,
   timerAutoSkip: false,
   isComplete: false,
@@ -152,6 +185,10 @@ export const useLQStore = create<LQStore>((set, get) => ({
               scoreA: saved.scoreA ?? 0,
               scoreB: saved.scoreB ?? 0,
               boLabel: saved.boLabel ?? 'BO1',
+              blueSideTeam: saved.blueSideTeam ?? 'A',
+              fearlessMode: saved.fearlessMode ?? false,
+              fearlessLockedA: saved.fearlessLockedA ?? [],
+              fearlessLockedB: saved.fearlessLockedB ?? [],
               timerMax: saved.timerMax ?? 30,
               timerAutoSkip: saved.timerAutoSkip ?? false,
               isComplete: saved.isComplete ?? false,
@@ -420,6 +457,50 @@ export const useLQStore = create<LQStore>((set, get) => ({
   setBoLabel: (bo) =>
     set((prev) => {
       const updated = { ...prev, boLabel: bo };
+      persistState(extractPersisted(updated));
+      return updated;
+    }),
+
+  setBlueSideTeam: (team) =>
+    set((prev) => {
+      const updated = { ...prev, blueSideTeam: team };
+      persistState(extractPersisted(updated));
+      return updated;
+    }),
+
+  setFearlessMode: (v) =>
+    set((prev) => {
+      const updated = { ...prev, fearlessMode: v };
+      persistState(extractPersisted(updated));
+      return updated;
+    }),
+
+  commitGameAndNext: () =>
+    set((prev) => {
+      const usedA = prev.picksA.map((s) => s.heroId).filter(Boolean) as string[];
+      const usedB = prev.picksB.map((s) => s.heroId).filter(Boolean) as string[];
+      const nextLockedA = Array.from(new Set([...prev.fearlessLockedA, ...usedA]));
+      const nextLockedB = Array.from(new Set([...prev.fearlessLockedB, ...usedB]));
+      const updated = {
+        ...prev,
+        fearlessLockedA: nextLockedA,
+        fearlessLockedB: nextLockedB,
+        bansA: createEmptySlots(prev.phases, 'ban', 'A'),
+        bansB: createEmptySlots(prev.phases, 'ban', 'B'),
+        picksA: prev.picksA.map((s) => ({ ...s, heroId: null })),
+        picksB: prev.picksB.map((s) => ({ ...s, heroId: null })),
+        currentPhaseIndex: 0,
+        isComplete: false,
+        selectedHeroId: null,
+        history: [],
+      };
+      persistState(extractPersisted(updated));
+      return updated;
+    }),
+
+  clearFearlessLocks: () =>
+    set((prev) => {
+      const updated = { ...prev, fearlessLockedA: [], fearlessLockedB: [] };
       persistState(extractPersisted(updated));
       return updated;
     }),

@@ -1,0 +1,75 @@
+/* FITCUP Design Tokens — Customized after DECISIONS.md review */
+/* Skill output: purple #7C3AED → Replaced: amber/orange #FF8C00 */
+/* See design-system/fitcup/DECISIONS.md for full rationale */
+
+/* === SEMANTIC (FITCUP S3 Identity) === */
+:root {
+  /* Primary: Amber/Orange (FIT CUP S3 branding) */
+  --color-primary: #FF8C00;
+  --color-primary-light: #FFB800;
+  --color-on-primary: #000000;
+
+  /* Secondary: Blue (information, Team A default) */
+  --color-secondary: #2B82FF;
+  --color-on-secondary: #FFFFFF;
+
+  /* Accent: Red (CTA, Team B default) */
+  --color-accent: #FF343F;
+  --color-on-accent: #FFFFFF;
+
+  /* Surfaces */
+  --color-background: #08060A;
+  --color-surface: #120E14;
+  --color-surface-elevated: #1A1520;
+  --color-foreground: #E8E4EC;
+  --color-card: #120E14;
+  --color-card-foreground: #E8E4EC;
+  --color-muted: #1E1A24;
+  --color-muted-foreground: #8A8494;
+
+  /* Borders */
+  --color-border: rgba(255, 255, 255, 0.11);
+  --color-border-accent: rgba(255, 140, 0, 0.4);
+
+  /* Status */
+  --color-destructive: #EF4444;
+  --color-on-destructive: #FFFFFF;
+  --color-success: #22C55E;
+  --color-warning: #F59E0B;
+
+  /* Teams */
+  --color-team-blue: #2B82FF;
+  --color-team-red: #FF343F;
+
+  /* Focus */
+  --color-ring: #FF8C00;
+
+  /* Typography (hỗ trợ đầy đủ dấu tiếng Việt) */
+  --font-heading: "Chakra Petch", "Be Vietnam Pro", sans-serif;
+  --font-body: "Be Vietnam Pro", sans-serif;
+
+  /* Spacing (8px grid, density 7-8/10) */
+  --space-xs: 4px;
+  --space-sm: 8px;
+  --space-md: 16px;
+  --space-lg: 24px;
+  --space-xl: 32px;
+  --space-2xl: 48px;
+  --space-3xl: 64px;
+
+  /* Shadows */
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 10px 24px rgba(0, 0, 0, 0.5);
+  --shadow-xl: 0 20px 40px rgba(0, 0, 0, 0.6);
+
+  /* Border Radius (small, esports feel) */
+  --radius-sm: 2px;
+  --radius-md: 4px;
+  --radius-lg: 6px;
+
+  /* Transition */
+  --transition-fast: 150ms ease;
+  --transition-normal: 200ms ease;
+  --transition-slow: 300ms ease-out;
+}

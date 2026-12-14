@@ -31,6 +31,7 @@ interface HeroGridProps {
   heroes: LQHero[];
   bannedIds: Set<string>;
   pickedIds: Set<string>;
+  lockedIds?: Set<string>;
   selectedHeroId: string | null;
   onSelect: (id: string) => void;
   disabled?: boolean;
@@ -43,6 +44,7 @@ export default function HeroGrid({
   heroes,
   bannedIds,
   pickedIds,
+  lockedIds,
   selectedHeroId,
   onSelect,
   disabled = false,
@@ -120,7 +122,8 @@ export default function HeroGrid({
         {filteredHeroes.map((hero) => {
           const isBanned = bannedIds.has(hero.id);
           const isPicked = pickedIds.has(hero.id);
-          const isUsed = isBanned || isPicked;
+          const isLocked = Boolean(lockedIds?.has(hero.id));
+          const isUsed = isBanned || isPicked || isLocked;
           const isSelected = selectedHeroId === hero.id;
 
           return (
@@ -155,6 +158,17 @@ export default function HeroGrid({
                     <span className="text-emerald-400 font-display font-black text-xl drop-shadow">
                       ✓
                     </span>
+                  </div>
+                )}
+                {!isBanned && !isPicked && isLocked && (
+                  <div
+                    title="Đã dùng ở ván trước (Khóa tướng)"
+                    className="absolute inset-0 bg-amber-950/75 flex items-center justify-center"
+                  >
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fbbf24" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <rect x="3" y="11" width="18" height="11" rx="2" />
+                      <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                    </svg>
                   </div>
                 )}
               </div>

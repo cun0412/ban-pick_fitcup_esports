@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { FileText, History, Save, Settings, Sliders } from 'lucide-react';
+import { BackButton } from '../../components/ui';
 import HeroGrid from '../../components/lq/HeroGrid';
 import BanPickDisplay from '../../components/lq/BanPickDisplay';
 import TeamSetup from '../../components/common/TeamSetup';
@@ -22,7 +24,7 @@ export default function LQControl() {
   const lq = useLQStore();
   const settings = useSettingsStore();
   const { send, subscribe } = useBroadcast('lq-channel');
-  const { playBan, playPick, playWarning } = useAudio();
+  const { playBan, playPick, playWarning, playSelect, playTick, playFanfare, playUndo } = useAudio();
 
   const [showSettings, setShowSettings] = useState(false);
   const [reportData, setReportData] = useState<MatchReportData | null>(null);
@@ -79,6 +81,7 @@ export default function LQControl() {
       scoreA: lq.scoreA,
       scoreB: lq.scoreB,
       boLabel: lq.boLabel,
+      blueSideTeam: lq.blueSideTeam,
       tournamentName: settings.tournamentName,
       roundName: settings.roundName,
       timerSeconds: timer.pausedSeconds,
@@ -86,6 +89,7 @@ export default function LQControl() {
       timerRunning: timer.running,
       timerDeadline: timer.deadline,
       timerEnabled: settings.timerEnabled,
+      soundEnabled: settings.soundEnabled,
       overlayBg: settings.overlayBg,
     }),
     [
@@ -101,12 +105,14 @@ export default function LQControl() {
       lq.scoreA,
       lq.scoreB,
       lq.boLabel,
+      lq.blueSideTeam,
       lq.timerMax,
       settings.teamA,
       settings.teamB,
       settings.tournamentName,
       settings.roundName,
       settings.timerEnabled,
+      settings.soundEnabled,
       settings.overlayBg,
       timer.pausedSeconds,
       timer.running,
@@ -144,12 +150,32 @@ export default function LQControl() {
     if (settings.soundEnabled) {
       if (res.action === 'ban') playBan();
       else playPick();
+      if (useLQStore.getState().isComplete) {
+        window.setTimeout(() => playFanfare(), 260);
+      }
     }
-  }, [lq, settings.soundEnabled, playBan, playPick]);
+  }, [lq, settings.soundEnabled, playBan, playPick, playFanfare]);
 
   const handleUndo = useCallback(() => {
+    if (lq.history.length > 0 && settings.soundEnabled) {
+      playUndo();
+    }
     lq.undo();
-  }, [lq]);
+  }, [lq, settings.soundEnabled, playUndo]);
+
+  // Tiếng tick 5 giây cuối đồng hồ
+  useEffect(() => {
+    if (
+      settings.soundEnabled &&
+      settings.timerEnabled &&
+      timer.running &&
+      !lq.isComplete &&
+      timer.seconds > 0 &&
+      timer.seconds <= 5
+    ) {
+      playTick();
+    }
+  }, [settings.soundEnabled, settings.timerEnabled, timer.running, timer.seconds, lq.isComplete, playTick]);
 
   const handleReset = () => {
     if (window.confirm('Bạn có chắc muốn đặt lại toàn bộ Ban/Pick hiện tại?')) {
@@ -247,24 +273,20 @@ export default function LQControl() {
   };
 
   return (
-    <div className="min-h-screen bg-[#070b14] text-white flex flex-col">
+    <div className="hub-modern min-h-screen bg-[#1A242E] text-[#F9F9F9] flex flex-col">
       {/* Top Bar */}
-      <header className="border-b border-white/10 bg-[#0a1020]/90 backdrop-blur px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+      <header className="border-b border-[#343434] bg-[#0F1923] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3">
-          <Link
-            to="/"
-            className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 text-xs font-semibold text-gray-300 whitespace-nowrap"
-          >
-            ← Trang chủ
-          </Link>
-          <h1 className="font-display font-black text-lg tracking-wider bg-gradient-to-r from-blue-400 to-amber-400 bg-clip-text text-transparent">
+          <BackButton fallbackTo="/quan-tri" />
+          <h1 className="font-heading text-lg tracking-wider text-fc-primary uppercase">
             LIÊN QUÂN BAN/PICK
           </h1>
           <Link
             to="/lq/admin"
-            className="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-400/30 text-amber-300 text-xs font-semibold hover:bg-amber-500/25"
+            className="px-2.5 py-1 rounded bg-fc-primary/15 border border-fc-primary/35 text-fc-primary-light text-xs font-semibold hover:bg-fc-primary/25 inline-flex items-center gap-1.5 transition"
           >
-            ⚙️ Quản trị tướng
+            <Settings className="w-3.5 h-3.5" />
+            Quản trị tướng
           </Link>
         </div>
 
@@ -275,79 +297,35 @@ export default function LQControl() {
             value={settings.tournamentName}
             onChange={(e) => settings.setTournament(e.target.value)}
             placeholder="Tên giải đấu"
-            className="bg-black/40 border border-white/15 rounded-lg px-2.5 py-1.5 text-xs font-semibold w-40 focus:outline-none focus:border-blue-400"
+            className="bg-fc-muted border border-white/15 rounded px-2.5 py-1.5 text-xs font-semibold w-40 focus:outline-none focus:border-fc-primary"
           />
           <input
             type="text"
             value={settings.roundName}
             onChange={(e) => settings.setRound(e.target.value)}
             placeholder="Vòng đấu (VD: Bán kết)"
-            className="bg-black/40 border border-white/15 rounded-lg px-2.5 py-1.5 text-xs font-semibold w-36 focus:outline-none focus:border-blue-400"
+            className="bg-fc-muted border border-white/15 rounded px-2.5 py-1.5 text-xs font-semibold w-36 focus:outline-none focus:border-fc-primary"
           />
         </div>
 
-        {/* Nút Overlay & Cài đặt */}
+        {/* Nút Cài đặt & Lưu trận (các link Overlay đã nằm trong menu Hamburger góc trái) */}
         <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={settings.overlayBg}
-            onChange={(e) =>
-              settings.setOverlayBg(e.target.value as 'transparent' | 'chroma' | 'dark')
-            }
-            className="bg-black/50 border border-white/15 rounded-lg px-2 py-1.5 text-xs text-gray-200"
-            title="Nền Overlay OBS"
-          >
-            <option value="transparent">Nền trong suốt</option>
-            <option value="chroma">Nền xanh lá (Chroma)</option>
-            <option value="dark">Nền tối</option>
-          </select>
-
-          <button
-            type="button"
-            onClick={() => window.open(overlayUrl, '_blank')}
-            className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-display font-bold tracking-wide"
-          >
-            📺 Mở Overlay
-          </button>
-
-          <button
-            type="button"
-            onClick={copyOverlayLink}
-            className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold"
-          >
-            {copied ? '✓ Đã copy' : '📋 Copy link'}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => window.open(streamOverlayUrl, '_blank')}
-            className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-orange-600 to-amber-500 hover:from-orange-500 hover:to-amber-400 text-xs font-display font-bold tracking-wide text-white"
-            title="Mở Overlay thanh dưới để chèn lên Livestream OBS"
-          >
-            🎥 Livestream Overlay
-          </button>
-
-          <button
-            type="button"
-            onClick={copyStreamOverlayLink}
-            className="px-3 py-1.5 rounded-lg bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-amber-300 text-xs font-semibold"
-          >
-            {copiedStream ? '✓ Đã copy Stream' : '📋 Copy Stream'}
-          </button>
-
           <button
             type="button"
             onClick={openSettings}
-            className="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-300 text-xs font-semibold"
+            className="px-3 py-1.5 rounded bg-fc-primary/15 hover:bg-fc-primary/25 border border-fc-primary/35 text-fc-primary-light text-xs font-semibold inline-flex items-center gap-1.5 transition cursor-pointer"
           >
-            ⚙️ Cài đặt luồng
+            <Sliders className="w-3.5 h-3.5" />
+            Cài đặt luồng
           </button>
 
           <button
             type="button"
             onClick={handleSaveMatch}
-            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold"
+            className="px-3 py-1.5 rounded bg-emerald-600 hover:bg-emerald-500 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer"
           >
-            {saveNotice || '💾 Lưu trận'}
+            <Save className="w-3.5 h-3.5" />
+            {saveNotice || 'Lưu trận'}
           </button>
 
           <button
@@ -367,15 +345,17 @@ export default function LQControl() {
                 })
               )
             }
-            className="px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-bold"
+            className="px-3 py-1.5 rounded bg-fc-blue hover:brightness-110 text-xs font-bold inline-flex items-center gap-1.5 transition cursor-pointer"
           >
-            📄 Xuất biên bản
+            <FileText className="w-3.5 h-3.5" />
+            Xuất biên bản
           </button>
 
           <Link
             to="/matches"
-            className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold"
+            className="px-3 py-1.5 rounded bg-white/10 hover:bg-white/20 text-xs font-semibold inline-flex items-center gap-1.5 transition"
           >
+            <History className="w-3.5 h-3.5" />
             Lịch sử
           </Link>
         </div>
@@ -565,6 +545,58 @@ export default function LQControl() {
               </div>
             </div>
 
+            {/* Chọn phe Xanh/Đỏ & Khóa tướng chuỗi BO (Fearless) */}
+            <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 rounded-xl bg-black/30 border border-white/10 text-xs">
+              <div className="flex items-center gap-1.5">
+                <span className="text-gray-400">Phe Xanh:</span>
+                {(['A', 'B'] as const).map((tm) => (
+                  <button
+                    key={tm}
+                    type="button"
+                    onClick={() => lq.setBlueSideTeam(tm)}
+                    className={`px-2 py-0.5 rounded font-semibold transition ${
+                      lq.blueSideTeam === tm
+                        ? 'bg-blue-600 text-white'
+                        : 'bg-white/10 text-gray-300 hover:bg-white/20'
+                    }`}
+                  >
+                    Đội {tm}
+                  </button>
+                ))}
+              </div>
+              <div className="flex items-center gap-1.5">
+                <label className="flex items-center gap-1.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={lq.fearlessMode}
+                    onChange={(e) => lq.setFearlessMode(e.target.checked)}
+                    className="accent-amber-400"
+                  />
+                  <span className="text-gray-300">Khóa tướng ván trước</span>
+                </label>
+                {lq.fearlessMode && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={lq.commitGameAndNext}
+                      className="px-2 py-0.5 rounded bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-300 font-semibold"
+                    >
+                      Sang ván mới ({lq.fearlessLockedA.length}/{lq.fearlessLockedB.length})
+                    </button>
+                    {(lq.fearlessLockedA.length > 0 || lq.fearlessLockedB.length > 0) && (
+                      <button
+                        type="button"
+                        onClick={lq.clearFearlessLocks}
+                        className="px-2 py-0.5 rounded bg-white/10 hover:bg-white/20 text-gray-300"
+                      >
+                        Mở khóa
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+
             {expiredAlert && (
               <div className="px-3 py-1.5 rounded-lg bg-red-500/20 border border-red-500/50 text-red-300 text-xs font-semibold text-center animate-pulse">
                 ⏰ Đã hết thời gian lượt này! Hãy chọn tướng hoặc bấm Bỏ qua.
@@ -643,8 +675,21 @@ export default function LQControl() {
           heroes={lq.heroes}
           bannedIds={bannedIds}
           pickedIds={pickedIds}
+          lockedIds={
+            lq.fearlessMode && currentPhase?.action === 'pick'
+              ? new Set(
+                  currentPhase.team === 'A'
+                    ? lq.fearlessLockedA
+                    : lq.fearlessLockedB
+                )
+              : undefined
+          }
           selectedHeroId={lq.selectedHeroId}
-          onSelect={(id) => lq.selectHero(id === lq.selectedHeroId ? null : id)}
+          onSelect={(id) => {
+            const nextId = id === lq.selectedHeroId ? null : id;
+            if (nextId && settings.soundEnabled) playSelect();
+            lq.selectHero(nextId);
+          }}
           disabled={lq.isComplete}
         />
       </main>

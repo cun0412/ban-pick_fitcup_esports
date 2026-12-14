@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useSearchParams } from 'react-router-dom';
+import { BackButton } from '../../components/ui';
 import CaptainFaceCapture from '../../components/football/CaptainFaceCapture';
+import { useFootballLeagueStore } from '../../stores/footballLeagueStore';
+import { syncResultToSheetMatches } from '../../lib/publicHub';
 import {
   deleteFootballReport,
   fetchFootballReports,
@@ -20,6 +23,15 @@ import {
  * Hỗ trợ nhập đầy đủ biểu mẫu, chụp ảnh xác nhận Face ID 2 đội trưởng, lưu DB & xuất Word/PDF
  */
 export default function FootballReportPage() {
+  const [searchParams] = useSearchParams();
+  const linkedMatchId = searchParams.get('matchId');
+  const linkedTournamentId = searchParams.get('tournamentId');
+  const paramTeam1 = searchParams.get('team1') || '';
+  const paramTeam2 = searchParams.get('team2') || '';
+  const paramCode = searchParams.get('code') || '';
+  const paramGroup = searchParams.get('group') || '';
+  const leagueStore = useFootballLeagueStore();
+
   const [tab, setTab] = useState<'form' | 'saved'>('form');
   const [activeTeamTab, setActiveTeamTab] = useState<'A' | 'B'>('A');
   const [form, setForm] = useState<FootballReportData>(createInitialFootballReport);
@@ -48,6 +60,159 @@ export default function FootballReportPage() {
   useEffect(() => {
     loadSaved();
   }, []);
+
+  // Nạp sẵn thông tin trận từ /football/manage nếu mở kèm ?matchId=...
+  const [selectedMatchId, setSelectedMatchId] = useState<string>(linkedMatchId || '');
+
+  useEffect(() => {
+    leagueStore.hydrate(linkedTournamentId || undefined);
+  }, [linkedTournamentId]);
+
+  const mapTeamPlayers = (teamId?: string | null) => {
+    const t = leagueStore.tournament;
+    const list =
+      t && teamId
+        ? t.players.filter((p) => p.teamId === teamId).sort((a, b) => a.shirtNumber - b.shirtNumber)
+        : [];
+    const rows = Array.from({ length: 14 }, createEmptyFootballPlayer);
+    list.slice(0, 14).forEach((p, idx) => {
+      rows[idx] = {
+        ...rows[idx],
+        shirtNumber: String(p.shirtNumber),
+        fullName: p.fullName,
+        started: idx < 7,
+      };
+    });
+    return rows;
+  };
+
+  const applyMatchToForm = (matchId: string) => {
+    setSelectedMatchId(matchId);
+    const t = leagueStore.tournament;
+    if (!t || !matchId) return;
+    const m = t.matches.find((x) => x.id === matchId);
+    if (!m) return;
+    const home = t.teams.find((x) => x.id === m.homeTeamId);
+    const away = t.teams.find((x) => x.id === m.awayTeamId);
+    const venue = t.venues.find((v) => v.id === m.venueId);
+    setForm((prev) => ({
+      ...prev,
+      matchCode: m.code,
+      groupName: m.groupId ? `Bảng ${m.groupId}` : '',
+      fieldNumber: venue?.name || '',
+      dateTime: m.date ? `${m.date} ${m.time || ''}`.trim() : prev.dateTime,
+      teamAName: home?.name || prev.teamAName,
+      teamBName: away?.name || prev.teamBName,
+      scoreA_Total: m.score.home !== null ? String(m.score.home) : prev.scoreA_Total,
+      scoreB_Total: m.score.away !== null ? String(m.score.away) : prev.scoreB_Total,
+      playersA: mapTeamPlayers(m.homeTeamId),
+      playersB: mapTeamPlayers(m.awayTeamId),
+      refereeName: m.referees.main || prev.refereeName,
+    }));
+  };
+
+  const applyTeamToSide = (side: 'A' | 'B', teamId: string) => {
+    const t = leagueStore.tournament;
+    if (!t || !teamId) return;
+    const tm = t.teams.find((x) => x.id === teamId);
+    if (!tm) return;
+    setForm((prev) => ({
+      ...prev,
+      ...(side === 'A'
+        ? { teamAName: tm.name, playersA: mapTeamPlayers(tm.id) }
+        : { teamBName: tm.name, playersB: mapTeamPlayers(tm.id) }),
+    }));
+  };
+
+  useEffect(() => {
+    const t = leagueStore.tournament;
+    if (!t) return;
+    if (linkedMatchId) {
+      applyMatchToForm(linkedMatchId);
+      return;
+    }
+    if (!paramTeam1 && !paramTeam2 && !paramCode) return;
+
+    const norm = (s: string) => s.trim().toLowerCase();
+    const findTeam = (q: string) => {
+      const k = norm(q);
+      if (!k) return undefined;
+      return t.teams.find((tm) => norm(tm.name) === k || norm(tm.shortName) === k);
+    };
+
+    const byCode = paramCode
+      ? t.matches.find((m) => norm(m.code) === norm(paramCode))
+      : undefined;
+    const t1 = findTeam(paramTeam1);
+    const t2 = findTeam(paramTeam2);
+    const byPair =
+      !byCode && t1 && t2
+        ? t.matches.find(
+            (m) =>
+              (m.homeTeamId === t1.id && m.awayTeamId === t2.id) ||
+              (m.homeTeamId === t2.id && m.awayTeamId === t1.id)
+          )
+        : undefined;
+
+    const matched = byCode || byPair;
+    if (matched) {
+      applyMatchToForm(matched.id);
+      return;
+    }
+
+    setForm((prev) => ({
+      ...prev,
+      matchCode: paramCode || prev.matchCode,
+      groupName: paramGroup || prev.groupName,
+      teamAName: t1?.name || paramTeam1 || prev.teamAName,
+      teamBName: t2?.name || paramTeam2 || prev.teamBName,
+      playersA: t1 ? mapTeamPlayers(t1.id) : prev.playersA,
+      playersB: t2 ? mapTeamPlayers(t2.id) : prev.playersB,
+    }));
+  }, [linkedMatchId, paramTeam1, paramTeam2, paramCode, paramGroup, leagueStore.tournament?.id]);
+
+  const applyReportToLeagueMatch = async () => {
+    const targetId = linkedMatchId || selectedMatchId;
+    if (!targetId || !leagueStore.tournament) return;
+    const m = leagueStore.tournament.matches.find((x) => x.id === targetId);
+    if (!m) return;
+    if (!window.confirm(`Áp dụng tỉ số biên bản (${form.scoreA_Total || 0} - ${form.scoreB_Total || 0}) vào trận ${m.code}?`)) {
+      return;
+    }
+    const sh = Number(form.scoreA_Total || 0);
+    const sa = Number(form.scoreB_Total || 0);
+    const finalHome = Number.isFinite(sh) ? sh : 0;
+    const finalAway = Number.isFinite(sa) ? sa : 0;
+    const penH = form.penaltyScoreA !== '' ? Number(form.penaltyScoreA) : null;
+    const penA = form.penaltyScoreB !== '' ? Number(form.penaltyScoreB) : null;
+    leagueStore.saveMatchResult(
+      m.id,
+      {
+        ...m,
+        status: 'finished',
+        score: { home: finalHome, away: finalAway },
+        penalties:
+          penH !== null && penA !== null ? { home: penH, away: penA } : m.penalties ?? null,
+        referees: { ...m.referees, main: form.refereeName || m.referees.main },
+        reportId: form.id || m.reportId || null,
+      },
+      'Biên bản trận'
+    );
+    const home = leagueStore.tournament.teams.find((x) => x.id === m.homeTeamId);
+    const away = leagueStore.tournament.teams.find((x) => x.id === m.awayTeamId);
+    await syncResultToSheetMatches({
+      discipline: 'football',
+      team1: home?.name || form.teamAName,
+      team2: away?.name || form.teamBName,
+      score1: finalHome,
+      score2: finalAway,
+      linkedCode: m.code,
+      groupName: m.groupId ? `Bảng ${m.groupId}` : undefined,
+      status: 'Kết thúc',
+    });
+    setSaveNotice('✓ Đã áp dụng kết quả vào trận đấu & cập nhật lên Web!');
+    setTimeout(() => setSaveNotice(null), 3500);
+  };
 
   const update = <K extends keyof FootballReportData>(
     key: K,
@@ -143,40 +308,48 @@ export default function FootballReportPage() {
   };
 
   const inputCls =
-    'w-full bg-black/45 border border-white/15 rounded-lg px-2.5 py-1.5 text-xs text-white placeholder-gray-500 focus:outline-none focus:border-emerald-400';
+    'w-full bg-[#0F1923] border border-[#343434] px-2.5 py-1.5 text-xs text-[#F9F9F9] placeholder-[#A3ABB3] focus:outline-none focus:border-[#FF4655]';
 
   const currentPlayers = activeTeamTab === 'A' ? form.playersA : form.playersB;
 
   return (
-    <div className="min-h-screen bg-[#0b0d14] text-[#eef0f5] font-body flex flex-col">
+    <div className="hub-modern min-h-screen bg-[#1A242E] text-[#F9F9F9] flex flex-col">
       {/* Header (chỉ sticky trên màn hình lớn để mobile dễ lướt điền biểu mẫu) */}
-      <header className="border-b border-[rgba(238,240,245,0.08)] bg-[#0f131d]/95 backdrop-blur px-4 md:px-6 py-3 flex flex-wrap items-center justify-between gap-3 md:sticky md:top-0 z-30">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <Link
-            to="/"
-            className="h-9 px-3 rounded-lg bg-[#1a1e28] hover:bg-[#232836] border border-[rgba(238,240,245,0.1)] text-xs inline-flex items-center whitespace-nowrap shrink-0"
-          >
-            ← Trang chủ
-          </Link>
+      <header className="border-b border-[#343434] bg-[#0F1923] px-4 md:px-6 py-3 flex flex-wrap items-center justify-between gap-3 md:sticky md:top-0 z-30">
+        <div className="flex items-center gap-3 min-w-0">
+          <BackButton
+            fallbackTo="/quan-tri"
+            className="h-9 px-3 bg-[#212E3B] hover:bg-[#2A3948] border border-[#343434] text-xs font-bold uppercase tracking-[0.06em] inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+          />
           <div className="min-w-0">
-            <h1 className="font-display font-bold text-sm sm:text-base md:text-lg tracking-wide text-emerald-300 truncate">
-              ⚽ BIÊN BẢN BÓNG ĐÁ · FIT CUP S3
+            <h1 className="font-anton text-lg sm:text-xl tracking-wide text-[#F9F9F9] uppercase truncate">
+              BIÊN BẢN BÓNG ĐÁ · FIT CUP S3
             </h1>
           </div>
         </div>
 
         {/* Chuyển tab Lập biên bản / Đã lưu */}
-        <div className="flex bg-black/50 p-1 rounded-xl border border-white/10">
+        <div className="flex items-center gap-2 flex-wrap">
+          {(linkedMatchId || selectedMatchId) && (
+            <button
+              type="button"
+              onClick={applyReportToLeagueMatch}
+              className="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-[#0F1923] text-xs font-bold uppercase tracking-[0.06em] transition cursor-pointer"
+            >
+              Áp dụng kết quả vào trận
+            </button>
+          )}
+          <div className="flex bg-[#1A242E] p-1 border border-[#343434]">
           <button
             type="button"
             onClick={() => setTab('form')}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition ${
+            className={`px-3.5 py-1.5 text-xs font-bold uppercase tracking-[0.06em] transition cursor-pointer ${
               tab === 'form'
-                ? 'bg-emerald-600 text-white'
-                : 'text-gray-400 hover:text-white'
+                ? 'bg-[#FF4655] text-[#0F1923]'
+                : 'text-[#A3ABB3] hover:text-[#F9F9F9]'
             }`}
           >
-            📝 Lập biên bản
+            Lập biên bản
           </button>
           <button
             type="button"
@@ -184,14 +357,15 @@ export default function FootballReportPage() {
               setTab('saved');
               loadSaved();
             }}
-            className={`px-3.5 py-1.5 rounded-lg text-xs font-semibold transition ${
+            className={`px-3.5 py-1.5 text-xs font-bold uppercase tracking-[0.06em] transition cursor-pointer ${
               tab === 'saved'
-                ? 'bg-emerald-600 text-white'
-                : 'text-gray-400 hover:text-white'
+                ? 'bg-[#FF4655] text-[#0F1923]'
+                : 'text-[#A3ABB3] hover:text-[#F9F9F9]'
             }`}
           >
-            🗂️ Đã lưu ({savedReports.length})
+            Đã lưu ({savedReports.length})
           </button>
+          </div>
         </div>
 
         {/* Các nút hành động */}
@@ -202,32 +376,32 @@ export default function FootballReportPage() {
               setForm(createInitialFootballReport());
               setTab('form');
             }}
-            className="h-9 px-3 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold"
+            className="pub-btn-secondary h-9 px-3 text-xs"
           >
-            🆕 Tạo mới
+            Tạo mới
           </button>
           <button
             type="button"
             disabled={saving}
             onClick={handleSaveToDb}
-            className="h-9 px-3.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold disabled:opacity-50"
+            className="pub-btn-primary h-9 px-3.5 text-xs disabled:opacity-50"
           >
-            {saving ? 'Đang lưu...' : saveNotice || '💾 Lưu Database'}
+            {saving ? 'Đang lưu...' : saveNotice || 'Lưu Database'}
           </button>
           <button
             type="button"
             disabled={exportingPdfId === 'header'}
             onClick={() => handleExportPdf(form, 'header')}
-            className="h-9 px-3.5 rounded-lg bg-blue-600 hover:bg-blue-500 text-xs font-bold disabled:opacity-50"
+            className="pub-btn-secondary h-9 px-3.5 text-xs disabled:opacity-50"
           >
-            {exportingPdfId === 'header' ? 'Đang xuất PDF...' : '📄 Xuất PDF'}
+            {exportingPdfId === 'header' ? 'Đang xuất PDF...' : 'Xuất PDF'}
           </button>
           <button
             type="button"
             onClick={() => downloadFootballReportDoc(form)}
-            className="h-9 px-3.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-bold"
+            className="pub-btn-secondary h-9 px-3.5 text-xs"
           >
-            📝 Xuất Word (.doc)
+            Xuất Word (.doc)
           </button>
         </div>
       </header>
@@ -292,6 +466,67 @@ export default function FootballReportPage() {
                   />
                 </div>
               </div>
+
+              {/* Chọn nhanh trận đấu hoặc đội có sẵn để tự điền cầu thủ */}
+              {leagueStore.tournament && leagueStore.tournament.teams.length > 0 && (
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3 pb-3 border-b border-[#343434]">
+                  <div>
+                    <label className="block text-[11px] text-[#A3ABB3] mb-1">
+                      Chọn nhanh trận từ lịch giải
+                    </label>
+                    <select
+                      value={selectedMatchId}
+                      onChange={(e) => applyMatchToForm(e.target.value)}
+                      className={inputCls}
+                    >
+                      <option value="">-- Chọn trận đấu để điền sẵn --</option>
+                      {leagueStore.tournament.matches.map((m) => {
+                        const h = leagueStore.tournament!.teams.find((t) => t.id === m.homeTeamId);
+                        const a = leagueStore.tournament!.teams.find((t) => t.id === m.awayTeamId);
+                        return (
+                          <option key={m.id} value={m.id}>
+                            {m.code}: {h?.name || 'Đội A'} vs {a?.name || 'Đội B'}
+                          </option>
+                        );
+                      })}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-[#A3ABB3] mb-1">
+                      Lấy cầu thủ có sẵn cho Đội 1 (A)
+                    </label>
+                    <select
+                      defaultValue=""
+                      onChange={(e) => applyTeamToSide('A', e.target.value)}
+                      className={inputCls}
+                    >
+                      <option value="">-- Chọn Đội 1 để điền cầu thủ --</option>
+                      {leagueStore.tournament.teams.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name} ({leagueStore.tournament!.players.filter((p) => p.teamId === t.id).length} cầu thủ)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] text-[#A3ABB3] mb-1">
+                      Lấy cầu thủ có sẵn cho Đội 2 (B)
+                    </label>
+                    <select
+                      defaultValue=""
+                      onChange={(e) => applyTeamToSide('B', e.target.value)}
+                      className={inputCls}
+                    >
+                      <option value="">-- Chọn Đội 2 để điền cầu thủ --</option>
+                      {leagueStore.tournament.teams.map((t) => (
+                        <option key={t.id} value={t.id}>
+                          {t.name} ({leagueStore.tournament!.players.filter((p) => p.teamId === t.id).length} cầu thủ)
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
 
               {/* Tên 2 đội & Tỉ số H1 / H2 / LL / Chung cuộc */}
               <div className="grid grid-cols-1 lg:grid-cols-11 gap-3 items-center pt-2 border-t border-white/10">
