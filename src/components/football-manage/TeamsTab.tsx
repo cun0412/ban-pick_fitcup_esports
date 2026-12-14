@@ -242,11 +242,7 @@ export default function TeamsTab() {
                     {t.logo ? (
                       <img src={t.logo} alt={t.shortName} className="w-8 h-8 object-contain shrink-0" />
                     ) : (
-                      <div
-                        className={`h-8 rounded bg-black/40 flex items-center justify-center font-heading font-bold text-fc-muted-fg shrink-0 whitespace-nowrap overflow-hidden ${
-                          t.shortName.length > 3 ? 'min-w-8 px-1.5 text-[9px]' : 'w-8 text-[10px]'
-                        }`}
-                      >
+                      <div className="w-14 h-8 px-1.5 rounded bg-black/40 flex items-center justify-center font-heading font-bold text-fc-muted-fg shrink-0 whitespace-nowrap overflow-hidden text-[9px]">
                         {t.shortName}
                       </div>
                     )}

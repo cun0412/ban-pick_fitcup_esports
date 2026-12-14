@@ -68,16 +68,10 @@ function TeamCrest({
   const badgeText = (shortName || name).toUpperCase().slice(0, 6);
   const badgeBoxCls =
     size === 'lg'
-      ? badgeText.length > 3
-        ? 'min-w-14 h-14 px-2.5 text-xs'
-        : 'w-14 h-14 text-base'
+      ? 'w-16 h-12 px-1.5 text-xs'
       : size === 'sm'
-      ? badgeText.length > 3
-        ? 'min-w-7 h-7 px-1.5 text-[9px]'
-        : 'w-7 h-7 text-[10px]'
-      : badgeText.length > 3
-      ? 'min-w-10 h-10 px-2 text-[10px]'
-      : 'w-10 h-10 text-xs';
+      ? 'w-12 h-7 px-1 text-[9px]'
+      : 'w-14 h-9 px-1.5 text-[10px]';
   return (
     <div
       className={`${badgeBoxCls} rounded flex items-center justify-center font-bold text-white shrink-0 border border-white/15 leading-none tracking-tight whitespace-nowrap overflow-hidden`}
