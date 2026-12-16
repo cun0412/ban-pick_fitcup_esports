@@ -56,6 +56,8 @@ export interface SheetMatchItem {
   matchTime: string;
   status: 'Đã xác nhận' | 'Chờ BTC xác nhận' | 'Đang diễn ra' | 'Kết thúc' | 'Hoãn';
   venueStatus: string;
+  venueName?: string;
+  venueMapUrl?: string;
   score1?: number | null;
   score2?: number | null;
   banPickSummary?: string;
@@ -64,6 +66,21 @@ export interface SheetMatchItem {
 
 export async function saveSheetMatches(items: SheetMatchItem[]): Promise<boolean> {
   return saveAppConfig(SHEET_MATCHES_KEY, items);
+}
+
+/**
+ * Chuẩn hóa link Google Maps hoặc trích xuất URL từ mã nhúng <iframe>.
+ */
+export function normalizeGoogleMapUrl(raw?: string): string {
+  const trimmed = (raw || '').trim();
+  if (!trimmed) return '';
+  const iframeSrcMatch = trimmed.match(/<iframe[^>]+src=["']([^"']+)["']/i);
+  const candidate = (iframeSrcMatch ? iframeSrcMatch[1] : trimmed).trim();
+  if (/^https?:\/\//i.test(candidate)) return candidate;
+  if (/^(maps\.app\.goo\.gl|goo\.gl\/maps|maps\.google\.com|www\.google\.com\/maps)/i.test(candidate)) {
+    return `https://${candidate}`;
+  }
+  return '';
 }
 
 /**
@@ -208,7 +225,8 @@ export function parseSheetMatchesText(
     else if (stRaw.includes('hoãn') || stRaw.includes('hoan')) status = 'Hoãn';
     else if (stRaw.includes('đã xác nhận') || stRaw.includes('da xac nhan'))
       status = 'Đã xác nhận';
-    const venueStatus = cols[offset + 8] || 'Chưa đặt';
+    const venueStatus =
+      cols[offset + 8] || (discipline === 'football' ? 'Chưa đặt' : 'Online / Hội trường');
 
     const trailingGroup = !hasLeadingGroup ? cols[9] || '' : '';
     const extractedFromLabel = matchLabel.match(/(Bảng\s+[A-Za-z0-9]+)/i)?.[1] || '';

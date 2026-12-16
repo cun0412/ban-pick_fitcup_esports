@@ -211,6 +211,8 @@ export interface Match {
   score: ScorePair;
   extraTime?: ScorePair | null;
   penalties?: ScorePair | null;
+  /** Tổng số lỗi phạm của 2 đội trong trận (dùng xét Fair Play) */
+  fouls?: ScorePair | null;
   /** Đội thắng khi xử thua */
   forfeitWinner?: MatchSide | null;
   events: MatchEvent[];

@@ -140,4 +140,32 @@ describe('calculateStandings & suspensions', () => {
     expect(susp.get('p1')?.isSuspended).toBe(true);
     expect(susp.get('p1')?.suspendedMatchesLeft).toBe(1);
   });
+
+  it('xét Fair Play theo thứ tự: ít thẻ đỏ -> ít thẻ vàng -> ít số lỗi', () => {
+    const teams = [makeTeam('A'), makeTeam('B'), makeTeam('C')];
+    const matches: Match[] = [
+      makeMatch('m1', 'A', 'B', 1, 1, {
+        fouls: { home: 2, away: 5 },
+        events: [
+          { id: 'y1', type: 'yellow', teamId: 'A', minute: 10 },
+          { id: 'y2', type: 'yellow', teamId: 'B', minute: 20 },
+        ],
+      }),
+      makeMatch('m2', 'B', 'C', 1, 1, {
+        fouls: { home: 0, away: 1 },
+      }),
+      makeMatch('m3', 'A', 'C', 1, 1, {
+        fouls: { home: 1, away: 1 },
+        events: [{ id: 'r1', type: 'red', teamId: 'C', minute: 30 }],
+      }),
+    ];
+    const rows = calculateStandings({
+      teamIds: ['A', 'B', 'C'],
+      teams,
+      matches,
+      rules: DEFAULT_LEAGUE_RULES,
+    });
+    // C có 1 thẻ đỏ nên xếp cuối; A và B đều 0 đỏ 1 vàng -> A ít lỗi hơn (3 < 5) nên A xếp trên B
+    expect(rows.map((r) => r.teamId)).toEqual(['A', 'B', 'C']);
+  });
 });

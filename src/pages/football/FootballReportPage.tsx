@@ -279,6 +279,31 @@ export default function FootballReportPage() {
     const finalAway = Number.isFinite(sa) ? sa : 0;
     const penH = form.penaltyScoreA !== '' ? Number(form.penaltyScoreA) : null;
     const penA = form.penaltyScoreB !== '' ? Number(form.penaltyScoreB) : null;
+    const foulsH =
+      (Number(form.foulsA_H1 || 0) || 0) + (Number(form.foulsA_H2 || 0) || 0);
+    const foulsA =
+      (Number(form.foulsB_H1 || 0) || 0) + (Number(form.foulsB_H2 || 0) || 0);
+    const cardEvents: typeof m.events = [];
+    const pushCards = (teamId: string | null, players: typeof form.playersA) => {
+      if (!teamId) return;
+      players.forEach((p, idx) => {
+        if (p.yellow1) {
+          cardEvents.push({ id: `rep-y1-${teamId}-${idx}`, type: 'yellow', teamId });
+        }
+        if (p.yellow2) {
+          cardEvents.push({ id: `rep-y2-${teamId}-${idx}`, type: 'yellow', teamId });
+        }
+        if (p.redCard) {
+          cardEvents.push({ id: `rep-r-${teamId}-${idx}`, type: 'red', teamId });
+        }
+      });
+    };
+    pushCards(m.homeTeamId, form.playersA);
+    pushCards(m.awayTeamId, form.playersB);
+    const nonCardEvents = m.events.filter((ev) => ev.type !== 'yellow' && ev.type !== 'red');
+    const nextEvents =
+      cardEvents.length > 0 ? [...nonCardEvents, ...cardEvents] : m.events;
+
     leagueStore.saveMatchResult(
       m.id,
       {
@@ -287,6 +312,8 @@ export default function FootballReportPage() {
         score: { home: finalHome, away: finalAway },
         penalties:
           penH !== null && penA !== null ? { home: penH, away: penA } : m.penalties ?? null,
+        fouls: { home: foulsH, away: foulsA },
+        events: nextEvents,
         referees: { ...m.referees, main: form.refereeName || m.referees.main },
         reportId: form.id || m.reportId || null,
       },
@@ -338,11 +365,33 @@ export default function FootballReportPage() {
       ...prev,
       [key]: prev[key].map((row, i) => {
         if (i !== idx) return row;
-        const nextGoals = [...row.goals] as FootballPlayerRow['goals'];
+        const targetLen = Math.max(6, row.goals?.length || 0, goalIdx + 1);
+        const nextGoals = Array.from(
+          { length: targetLen },
+          (_, k) => row.goals?.[k] ?? ''
+        );
         nextGoals[goalIdx] = val;
         return { ...row, goals: nextGoals };
       }),
     }));
+  };
+
+  const addGoalColumn = (side: 'A' | 'B') => {
+    const key = side === 'A' ? 'playersA' : 'playersB';
+    setForm((prev) => {
+      const nextLen =
+        Math.max(6, ...prev[key].map((r) => r.goals?.length || 6)) + 1;
+      return {
+        ...prev,
+        [key]: prev[key].map((row) => ({
+          ...row,
+          goals: Array.from(
+            { length: nextLen },
+            (_, k) => row.goals?.[k] ?? ''
+          ),
+        })),
+      };
+    });
   };
 
   const addPlayerRow = (side: 'A' | 'B') => {
@@ -409,6 +458,10 @@ export default function FootballReportPage() {
     'w-full bg-[#0F1923] border border-[#343434] px-2.5 py-1.5 text-xs text-[#F9F9F9] placeholder-[#A3ABB3] focus:outline-none focus:border-[#FF4655]';
 
   const currentPlayers = activeTeamTab === 'A' ? form.playersA : form.playersB;
+  const maxGoalCols = Math.max(
+    6,
+    ...currentPlayers.map((p) => p.goals?.length || 6)
+  );
 
   return (
     <div className="hub-modern min-h-screen bg-[#1A242E] text-[#F9F9F9] flex flex-col">
@@ -851,7 +904,7 @@ export default function FootballReportPage() {
               </div>
 
               <div className="md:hidden text-[11px] text-amber-300/80">
-                👉 Vuốt ngang bảng để nhập TĐ, DB, Thẻ phạt &amp; Bàn thắng 1–6
+                👉 Vuốt ngang bảng để nhập TĐ, DB, Thẻ phạt &amp; Bàn thắng 1–{maxGoalCols}
               </div>
 
               <div className="overflow-x-auto">
@@ -869,11 +922,21 @@ export default function FootballReportPage() {
                       <th className="p-2 text-center w-14 text-amber-300">TV (1)</th>
                       <th className="p-2 text-center w-14 text-amber-400">TV (2)</th>
                       <th className="p-2 text-center w-14 text-red-400">Thẻ đỏ</th>
-                      {[1, 2, 3, 4, 5, 6].map((n) => (
+                      {Array.from({ length: maxGoalCols }, (_, i) => i + 1).map((n) => (
                         <th key={n} className="p-2 text-center w-12 text-emerald-300">
                           Bàn {n}
                         </th>
                       ))}
+                      <th className="p-1 text-center w-10">
+                        <button
+                          type="button"
+                          onClick={() => addGoalColumn(activeTeamTab)}
+                          title="Thêm cột ghi bàn thắng"
+                          className="w-7 h-7 rounded bg-emerald-500/20 hover:bg-emerald-500/35 border border-emerald-400/40 text-emerald-300 font-bold text-sm leading-none inline-flex items-center justify-center cursor-pointer"
+                        >
+                          +
+                        </button>
+                      </th>
                     </tr>
                   </thead>
                   <tbody>
@@ -963,11 +1026,11 @@ export default function FootballReportPage() {
                             }
                           />
                         </td>
-                        {p.goals.map((gVal, gIdx) => (
+                        {Array.from({ length: maxGoalCols }, (_, gIdx) => (
                           <td key={gIdx} className="p-1">
                             <input
                               type="text"
-                              value={gVal}
+                              value={p.goals?.[gIdx] ?? ''}
                               onChange={(e) =>
                                 updatePlayerGoal(
                                   activeTeamTab,
@@ -981,6 +1044,7 @@ export default function FootballReportPage() {
                             />
                           </td>
                         ))}
+                        <td className="p-1" />
                       </tr>
                     ))}
                   </tbody>

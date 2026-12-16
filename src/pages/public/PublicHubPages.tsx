@@ -5,6 +5,7 @@ import {
   Calendar,
   CalendarPlus,
   Download,
+  ExternalLink,
   GitBranch,
   MapPin,
   Radio,
@@ -19,9 +20,11 @@ import PublicShell, {
 import { HeroShowcaseCard } from '../../components/public/HeroShowcaseCard';
 import {
   fetchPublicRegistrations,
+  normalizeGoogleMapUrl,
   resolveSheetMatch,
   usePublicHubData,
   type PublicRegistration,
+  type SheetMatchItem,
 } from '../../lib/publicHub';
 import { computeEsportsStandings } from '../../lib/esportsDraw';
 import {
@@ -85,7 +88,173 @@ function TeamCrest({
   );
 }
 
-type EnrichedFootballMatch = Match & { venueStatus?: string };
+type EnrichedFootballMatch = Match & {
+  venueStatus?: string;
+  venueName?: string;
+  venueMapUrl?: string;
+  displayGroup?: string;
+  displayCode?: string;
+};
+
+function enrichFootballMatchesWithSheets(
+  matches: Match[],
+  sheetMatches: SheetMatchItem[] | undefined,
+  teamById: Map<string, Team>
+): EnrichedFootballMatch[] {
+  const sheets = (sheetMatches || []).filter((s) => s.discipline === 'football');
+  const norm = (s?: string) => (s || '').trim().toLowerCase();
+  return matches.map((m) => {
+    const h = m.homeTeamId ? teamById.get(m.homeTeamId) : undefined;
+    const a = m.awayTeamId ? teamById.get(m.awayTeamId) : undefined;
+    const matchSheet = sheets.find((sm) => {
+      if (sm.linkedMatchCode && norm(sm.linkedMatchCode) === norm(m.code)) return true;
+      if (!h || !a) return false;
+      const s1 = norm(sm.team1);
+      const s2 = norm(sm.team2);
+      const hMatch = s1 === norm(h.name) || s1 === norm(h.shortName);
+      const aMatch = s2 === norm(a.name) || s2 === norm(a.shortName);
+      if (hMatch && aMatch) return true;
+      const hSwap = s2 === norm(h.name) || s2 === norm(h.shortName);
+      const aSwap = s1 === norm(a.name) || s1 === norm(a.shortName);
+      return hSwap && aSwap;
+    });
+    if (!matchSheet) return m;
+
+    const sheetDate =
+      matchSheet.matchDate && !/chưa chốt/i.test(matchSheet.matchDate)
+        ? matchSheet.matchDate
+        : m.date;
+    const sheetTime =
+      matchSheet.matchTime && !/chưa chốt/i.test(matchSheet.matchTime)
+        ? matchSheet.matchTime
+        : m.time;
+
+    let nextStatus = m.status;
+    if (matchSheet.status === 'Đang diễn ra') nextStatus = 'live';
+    else if (matchSheet.status === 'Kết thúc') nextStatus = 'finished';
+    else if (matchSheet.status === 'Hoãn') nextStatus = 'postponed';
+
+    const isSwapped =
+      Boolean(h && a) &&
+      (norm(matchSheet.team2) === norm(h!.name) || norm(matchSheet.team2) === norm(h!.shortName)) &&
+      (norm(matchSheet.team1) === norm(a!.name) || norm(matchSheet.team1) === norm(a!.shortName));
+
+    const nextScore =
+      matchSheet.score1 != null && matchSheet.score2 != null
+        ? {
+            home: isSwapped ? matchSheet.score2 : matchSheet.score1,
+            away: isSwapped ? matchSheet.score1 : matchSheet.score2,
+          }
+        : m.score;
+
+    const explicitVenue = matchSheet.venueName?.trim() || undefined;
+    const mapUrl = normalizeGoogleMapUrl(matchSheet.venueMapUrl) || undefined;
+
+    return {
+      ...m,
+      date: sheetDate || m.date,
+      time: sheetTime || m.time,
+      status: nextStatus,
+      score: nextScore,
+      displayCode: matchSheet.linkedMatchCode?.trim() || m.code,
+      displayGroup: matchSheet.groupName?.trim() || (m.groupId ? `Bảng ${m.groupId}` : undefined),
+      venueStatus:
+        nextStatus === 'finished' || (nextScore?.home != null && nextScore?.away != null)
+          ? 'Đã hoàn thành'
+          : explicitVenue
+          ? 'Đã đặt'
+          : matchSheet.venueStatus,
+      venueName: explicitVenue,
+      venueMapUrl: mapUrl,
+    };
+  });
+}
+
+function hasSpecificSchedule(m: EnrichedFootballMatch): boolean {
+  const d = (m.date || '').trim();
+  return Boolean(d && !/chưa chốt|chưa ấn định/i.test(d));
+}
+
+function hasBookedVenue(m: EnrichedFootballMatch): boolean {
+  if (m.venueName?.trim()) return true;
+  if (m.venueStatus && !/chưa đặt/i.test(m.venueStatus)) return true;
+  return false;
+}
+
+function parseMatchTimestamp(dateStr?: string | null, timeStr?: string | null): number {
+  const d = (dateStr || '').trim();
+  if (!d || /chưa chốt|chưa ấn định/i.test(d)) return Number.MAX_SAFE_INTEGER;
+
+  let year = new Date().getFullYear();
+  let month = -1;
+  let day = -1;
+
+  const iso = d.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/);
+  const dmy = d.match(/^(\d{1,2})\/(\d{1,2})(?:\/(\d{2,4}))?$/);
+  if (iso) {
+    year = Number(iso[1]);
+    month = Number(iso[2]) - 1;
+    day = Number(iso[3]);
+  } else if (dmy) {
+    day = Number(dmy[1]);
+    month = Number(dmy[2]) - 1;
+    if (dmy[3]) {
+      const y = Number(dmy[3]);
+      year = y < 100 ? 2000 + y : y;
+    }
+  } else {
+    return Number.MAX_SAFE_INTEGER - 1;
+  }
+
+  let hour = 23;
+  let minute = 59;
+  const t = (timeStr || '').trim();
+  const tm = t.match(/(\d{1,2})[:h](\d{0,2})/i);
+  if (tm) {
+    hour = Number(tm[1]);
+    minute = tm[2] ? Number(tm[2]) : 0;
+  }
+
+  return new Date(year, month, day, hour, minute).getTime();
+}
+
+function compareUpcomingMatches(a: EnrichedFootballMatch, b: EnrichedFootballMatch): number {
+  const aSched = hasSpecificSchedule(a);
+  const bSched = hasSpecificSchedule(b);
+  if (aSched !== bSched) return aSched ? -1 : 1;
+
+  const aVenue = hasBookedVenue(a);
+  const bVenue = hasBookedVenue(b);
+  if (aVenue !== bVenue) return aVenue ? -1 : 1;
+
+  const ta = parseMatchTimestamp(a.date, a.time);
+  const tb = parseMatchTimestamp(b.date, b.time);
+  if (ta !== tb) return ta - tb;
+
+  return `${a.date || ''} ${a.time || ''}`.localeCompare(`${b.date || ''} ${b.time || ''}`);
+}
+
+function compareScheduleMatches(a: EnrichedFootballMatch, b: EnrichedFootballMatch): number {
+  const aDone = isMatchCompleted(a);
+  const bDone = isMatchCompleted(b);
+  if (aDone !== bDone) return aDone ? 1 : -1;
+
+  const aLive = a.status === 'live';
+  const bLive = b.status === 'live';
+  if (aLive !== bLive) return aLive ? -1 : 1;
+
+  if (!aDone && !bDone) {
+    const aReady = hasBookedVenue(a) && hasSpecificSchedule(a);
+    const bReady = hasBookedVenue(b) && hasSpecificSchedule(b);
+    if (aReady !== bReady) return aReady ? -1 : 1;
+    return compareUpcomingMatches(a, b);
+  }
+
+  const ta = parseMatchTimestamp(a.date, a.time);
+  const tb = parseMatchTimestamp(b.date, b.time);
+  if (ta !== tb) return tb - ta;
+  return `${b.date || ''} ${b.time || ''}`.localeCompare(`${a.date || ''} ${a.time || ''}`);
+}
 
 function FootballMatchCard({
   match,
@@ -104,7 +273,15 @@ function FootballMatchCard({
   const away = match.awayTeamId ? teamById.get(match.awayTeamId) : null;
   const venue = match.venueId ? venueById.get(match.venueId) : null;
   const done = isMatchCompleted(match);
-  const isVenueUnbooked = Boolean(match.venueStatus && /chưa đặt/i.test(match.venueStatus));
+  const explicitVenue = match.venueName?.trim();
+  const mapHref = normalizeGoogleMapUrl(match.venueMapUrl);
+  const isVenueUnbooked =
+    !explicitVenue && Boolean(match.venueStatus && /chưa đặt/i.test(match.venueStatus));
+  const venueLabel = isVenueUnbooked
+    ? venue?.name
+      ? `${venue.name} · Chưa đặt sân`
+      : 'Chưa đặt sân'
+    : explicitVenue || venue?.name || tournament.venues?.[0]?.name || 'Đã đặt sân';
 
   const statusPill =
     match.status === 'live' ? (
@@ -122,9 +299,11 @@ function FootballMatchCard({
       <div className="flex items-center justify-between gap-2 text-[11px] text-[#A3ABB3]">
         <div className="flex items-center gap-2 min-w-0">
           <span className="px-2 py-0.5 bg-[#0F1923] border border-white/10 text-[#ECE8E1] font-bold uppercase tracking-wider">
-            Bóng đá · {match.code}
+            Bóng đá · {match.displayCode || match.code}
           </span>
-          {match.groupId && <span>Bảng {match.groupId}</span>}
+          {(match.displayGroup || match.groupId) && (
+            <span>{match.displayGroup || `Bảng ${match.groupId}`}</span>
+          )}
           {match.date && (
             <span className="truncate tabular-nums">
               · {match.date} {match.time}
@@ -181,14 +360,27 @@ function FootballMatchCard({
       </Link>
 
       <div className="flex items-center justify-between gap-2 text-[11px] text-[#A3ABB3] pt-2 border-t border-white/5">
-        <span className={`flex items-center gap-1 truncate ${isVenueUnbooked ? 'text-amber-300' : ''}`}>
-          <MapPin className={`w-3.5 h-3.5 shrink-0 ${isVenueUnbooked ? 'text-amber-400' : 'text-[#FF4655]'}`} />
-          {isVenueUnbooked
-            ? venue?.name
-              ? `${venue.name} · Chưa đặt sân`
-              : 'Chưa đặt sân'
-            : venue?.name || tournament.venues?.[0]?.name || 'Chưa cập nhật sân'}
-        </span>
+        {mapHref ? (
+          <a
+            href={mapHref}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 truncate text-[#ECE8E1] hover:text-[#FF7A85] transition"
+            title="Mở vị trí sân trên Google Maps"
+          >
+            <MapPin className="w-3.5 h-3.5 shrink-0 text-[#3FB68B]" />
+            <span className="truncate">{venueLabel}</span>
+            <span className="inline-flex items-center gap-0.5 text-[10px] font-bold uppercase text-sky-400 shrink-0">
+              <ExternalLink className="w-3 h-3" />
+              Bản đồ
+            </span>
+          </a>
+        ) : (
+          <span className={`flex items-center gap-1 truncate ${isVenueUnbooked ? 'text-amber-300' : ''}`}>
+            <MapPin className={`w-3.5 h-3.5 shrink-0 ${isVenueUnbooked ? 'text-amber-400' : 'text-[#FF4655]'}`} />
+            {venueLabel}
+          </span>
+        )}
         <div className="flex items-center gap-3 shrink-0">
           {showIcs && match.date && (
             <button
@@ -300,28 +492,78 @@ export function PublicHomePage() {
     [tournament]
   );
 
-  const liveFootball = useMemo(
-    () => (tournament?.matches || []).filter((m) => m.status === 'live'),
-    [tournament]
+  const enrichedHomeFootball = useMemo(
+    () => enrichFootballMatchesWithSheets(tournament?.matches || [], sheetMatches, teamById),
+    [tournament?.matches, sheetMatches, teamById]
   );
+
+  const liveFootball = useMemo(
+    () => enrichedHomeFootball.filter((m) => m.status === 'live'),
+    [enrichedHomeFootball]
+  );
+  const scheduledUpcomingFootball = useMemo(
+    () =>
+      enrichedHomeFootball
+        .filter(
+          (m) =>
+            (m.status === 'scheduled' || m.status === 'postponed') &&
+            hasSpecificSchedule(m)
+        )
+        .sort(compareUpcomingMatches),
+    [enrichedHomeFootball]
+  );
+
   const upcomingFootball = useMemo(
     () =>
-      (tournament?.matches || [])
+      enrichedHomeFootball
         .filter((m) => m.status === 'scheduled' || m.status === 'postponed')
+        .sort(compareUpcomingMatches)
         .slice(0, 6),
-    [tournament]
+    [enrichedHomeFootball]
   );
   const recentFootball = useMemo(
     () =>
-      (tournament?.matches || [])
+      enrichedHomeFootball
         .filter((m) => isMatchCompleted(m))
         .slice(-6)
         .reverse(),
-    [tournament]
+    [enrichedHomeFootball]
   );
 
-  const esportsMatches = esportsSchedule?.matches || [];
-  const esportsGameLabel = esportsSchedule?.gameLabel || 'Esports';
+  const esportsMatches = useMemo(() => {
+    const scheduleList = esportsSchedule?.matches || [];
+    const targetDis =
+      discipline === 'valorant' || discipline === 'lq' ? discipline : null;
+    const sheetEsports = (sheetMatches || [])
+      .filter((m) =>
+        targetDis
+          ? m.visible && m.discipline === targetDis
+          : m.visible && (m.discipline === 'valorant' || m.discipline === 'lq')
+      )
+      .map((m) => ({
+        id: m.id,
+        boLabel: m.matchLabel || (m.discipline === 'valorant' ? 'VALORANT' : 'LIÊN QUÂN'),
+        teamAName: m.team1,
+        teamALogo: '',
+        teamBName: m.team2,
+        teamBLogo: '',
+        scoreA: m.score1 ?? 0,
+        scoreB: m.score2 ?? 0,
+        status: (m.status === 'Đang diễn ra'
+          ? 'live'
+          : m.status === 'Kết thúc' || (m.score1 != null && m.score2 != null)
+          ? 'done'
+          : 'vs') as 'live' | 'done' | 'vs' | 'next',
+      }));
+    if (sheetEsports.length > 0) return sheetEsports;
+    return scheduleList;
+  }, [esportsSchedule?.matches, sheetMatches, discipline]);
+  const esportsGameLabel =
+    discipline === 'valorant'
+      ? 'Valorant'
+      : discipline === 'lq'
+      ? 'Liên Quân Mobile'
+      : esportsSchedule?.gameLabel || 'Esports';
 
   const groupIds = useMemo(() => {
     const set = new Set<string>();
@@ -353,7 +595,13 @@ export function PublicHomePage() {
     [tournament]
   );
 
-  const { totalTeamsCount, totalMatchesCount, totalDaysCount } = useMemo(() => {
+  const {
+    totalTeamsCount,
+    totalMatchesCount,
+    playedMatchesCount,
+    remainingMatchesCount,
+    totalDaysCount,
+  } = useMemo(() => {
     const fbTeams = tournament?.teams.length || 0;
     const valTeamSet = new Set<string>();
     const lqTeamSet = new Set<string>();
@@ -385,9 +633,29 @@ export function PublicHomePage() {
       else lqTeamSet.add(name);
     });
 
-    const fbMatches = tournament?.matches.length || 0;
-    const valSheetMatches = (sheetMatches || []).filter((m) => m.discipline === 'valorant').length;
-    const lqSheetMatches = (sheetMatches || []).filter((m) => m.discipline === 'lq').length;
+    const fbMatches = enrichedHomeFootball.length;
+    const fbPlayed = enrichedHomeFootball.filter((m) => isMatchCompleted(m)).length;
+
+    const valSheetList = (sheetMatches || []).filter((m) => m.discipline === 'valorant');
+    const lqSheetList = (sheetMatches || []).filter((m) => m.discipline === 'lq');
+    const valSheetMatches = valSheetList.length;
+    const lqSheetMatches = lqSheetList.length;
+
+    const isSheetDone = (m: SheetMatchItem) =>
+      m.status === 'Kết thúc' || (m.score1 != null && m.score2 != null);
+    const valSheetPlayed = valSheetList.filter(isSheetDone).length;
+    const lqSheetPlayed = lqSheetList.filter(isSheetDone).length;
+    const esportsDoneCount = esportsMatches.filter((m) => m.status === 'done').length;
+
+    const valPlayed =
+      esportsKind === 'valorant'
+        ? Math.max(valSheetPlayed, esportsDoneCount)
+        : valSheetPlayed;
+    const lqPlayed =
+      esportsKind === 'lq'
+        ? Math.max(lqSheetPlayed, esportsDoneCount)
+        : lqSheetPlayed;
+
     const activeEsportsMatches =
       esportsKind === 'valorant'
         ? Math.max(valSheetMatches, esportsMatches.length) + lqSheetMatches
@@ -423,12 +691,32 @@ export function PublicHomePage() {
           : lqSheetMatches
         : fbMatches + activeEsportsMatches;
 
+    const matchesPlayed =
+      discipline === 'football'
+        ? fbPlayed
+        : discipline === 'valorant'
+        ? valPlayed
+        : discipline === 'lq'
+        ? lqPlayed
+        : fbPlayed + valPlayed + lqPlayed;
+
     return {
       totalTeamsCount: teamsTotal,
       totalMatchesCount: matchesTotal,
+      playedMatchesCount: matchesPlayed,
+      remainingMatchesCount: Math.max(0, matchesTotal - matchesPlayed),
       totalDaysCount: dateSet.size || 12,
     };
-  }, [discipline, tournament, registrations, sheetMatches, esportsDraw, esportsKind, esportsMatches]);
+  }, [
+    discipline,
+    tournament,
+    enrichedHomeFootball,
+    registrations,
+    sheetMatches,
+    esportsDraw,
+    esportsKind,
+    esportsMatches,
+  ]);
 
   const showFootball = discipline === 'all' || discipline === 'football';
   const showEsports =
@@ -495,7 +783,7 @@ export function PublicHomePage() {
     return tournament.matches.filter((m) => m.stageId === koStage.id);
   }, [tournament]);
 
-  const nextMatch = upcomingFootball[0] || null;
+  const nextMatch = scheduledUpcomingFootball[0] || null;
   const topLeader = standings[0];
   const topLeaderTeam = topLeader ? teamById.get(topLeader.teamId) : null;
   const topScorer = stats?.topScorers?.[0] || null;
@@ -614,10 +902,16 @@ export function PublicHomePage() {
           {/* Tournament Stats Row */}
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-8 pt-2">
             {[
-              { value: loading ? '—' : totalTeamsCount, label: 'ĐỘI THAM DỰ' },
-              { value: loading ? '—' : totalMatchesCount, label: 'TRẬN ĐẤU' },
-              { value: loading ? '—' : totalDaysCount, label: 'NGÀY THI ĐẤU' },
-              { value: loading ? '—' : hubConfig.prizePool, label: 'TỔNG GIẢI THƯỞNG' },
+              { value: loading ? '—' : totalTeamsCount, label: 'ĐỘI THAM DỰ', sub: null },
+              {
+                value: loading ? '—' : totalMatchesCount,
+                label: 'TRẬN ĐẤU',
+                sub: loading
+                  ? null
+                  : `${playedMatchesCount} đã đấu · Còn ${remainingMatchesCount} trận`,
+              },
+              { value: loading ? '—' : totalDaysCount, label: 'NGÀY THI ĐẤU', sub: null },
+              { value: loading ? '—' : hubConfig.prizePool, label: 'TỔNG GIẢI THƯỞNG', sub: null },
             ].map((st) => (
               <div key={st.label} className="space-y-1">
                 <div className="pub-ui font-bold text-[28px] leading-[39px] text-[#F9F9F9] tabular-nums">
@@ -626,6 +920,11 @@ export function PublicHomePage() {
                 <div className="text-[12px] font-bold uppercase tracking-[0.1em] text-[#A3ABB3]">
                   {st.label}
                 </div>
+                {st.sub && (
+                  <div className="text-[11px] font-semibold text-[#3FB68B] tabular-nums">
+                    {st.sub}
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -1183,41 +1482,15 @@ export function PublicSchedulePage() {
     [tournament]
   );
 
-  const enrichedFootballMatches = useMemo<EnrichedFootballMatch[]>(() => {
-    const sheets = (data.sheetMatches || []).filter((s) => s.discipline === 'football');
-    const norm = (s?: string) => (s || '').trim().toLowerCase();
-    return (tournament?.matches || []).map((m) => {
-      const h = m.homeTeamId ? teamById.get(m.homeTeamId) : undefined;
-      const a = m.awayTeamId ? teamById.get(m.awayTeamId) : undefined;
-      const matchSheet = sheets.find((sm) => {
-        if (sm.linkedMatchCode && norm(sm.linkedMatchCode) === norm(m.code)) return true;
-        if (!h || !a) return false;
-        const s1 = norm(sm.team1);
-        const s2 = norm(sm.team2);
-        const hMatch = s1 === norm(h.name) || s1 === norm(h.shortName);
-        const aMatch = s2 === norm(a.name) || s2 === norm(a.shortName);
-        if (hMatch && aMatch) return true;
-        const hSwap = s2 === norm(h.name) || s2 === norm(h.shortName);
-        const aSwap = s1 === norm(a.name) || s1 === norm(a.shortName);
-        return hSwap && aSwap;
-      });
-      if (!matchSheet) return m;
-      const sheetDate =
-        matchSheet.matchDate && !/chưa chốt/i.test(matchSheet.matchDate)
-          ? matchSheet.matchDate
-          : m.date;
-      const sheetTime =
-        matchSheet.matchTime && !/chưa chốt/i.test(matchSheet.matchTime)
-          ? matchSheet.matchTime
-          : m.time;
-      return {
-        ...m,
-        date: m.date || sheetDate,
-        time: m.time || sheetTime,
-        venueStatus: matchSheet.venueStatus,
-      };
-    });
-  }, [tournament?.matches, teamById, data.sheetMatches]);
+  const enrichedFootballMatches = useMemo<EnrichedFootballMatch[]>(
+    () =>
+      enrichFootballMatchesWithSheets(
+        tournament?.matches || [],
+        data.sheetMatches,
+        teamById
+      ),
+    [tournament?.matches, teamById, data.sheetMatches]
+  );
 
   const allDates = useMemo(() => {
     const s = new Set<string>();
@@ -1243,12 +1516,7 @@ export function PublicSchedulePage() {
         if (statusFilter === 'done') return isMatchCompleted(m);
         return m.status === statusFilter;
       })
-      .sort((a, b) => {
-        const aHas = Boolean(a.date || a.time);
-        const bHas = Boolean(b.date || b.time);
-        if (aHas !== bHas) return aHas ? -1 : 1;
-        return `${a.date || ''} ${a.time || ''}`.localeCompare(`${b.date || ''} ${b.time || ''}`);
-      });
+      .sort(compareScheduleMatches);
   }, [enrichedFootballMatches, dateFilter, groupFilter, teamFilter, statusFilter]);
 
   const groupedByDate = useMemo(() => {
@@ -1686,7 +1954,24 @@ export function PublicSchedulePage() {
                                   {resolved.status}
                                 </span>
                               </td>
-                              <td className="px-4 py-3 text-[#A3ABB3]">{sm.venueStatus}</td>
+                              <td className="px-4 py-3 text-[#A3ABB3]">
+                                <div className="flex flex-col gap-0.5">
+                                  <span className={sm.venueName?.trim() ? 'text-[#F9F9F9] font-semibold' : ''}>
+                                    {sm.venueName?.trim() || sm.venueStatus}
+                                  </span>
+                                  {normalizeGoogleMapUrl(sm.venueMapUrl) && (
+                                    <a
+                                      href={normalizeGoogleMapUrl(sm.venueMapUrl)}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="inline-flex items-center gap-1 text-[11px] text-sky-400 hover:text-sky-300"
+                                    >
+                                      <ExternalLink className="w-3 h-3" />
+                                      Google Map
+                                    </a>
+                                  )}
+                                </div>
+                              </td>
                             </tr>
                           ))}
                         </tbody>
@@ -1734,18 +2019,68 @@ export function PublicStandingsPage() {
     );
   }, []);
 
+  const valorantSheetList = useMemo(
+    () => (data.sheetMatches || []).filter((m) => m.visible && m.discipline === 'valorant'),
+    [data.sheetMatches]
+  );
+  const lqSheetList = useMemo(
+    () => (data.sheetMatches || []).filter((m) => m.visible && m.discipline === 'lq'),
+    [data.sheetMatches]
+  );
+
+  const standingsMatchStats = useMemo(() => {
+    const fbMatches = enrichFootballMatchesWithSheets(
+      tournament?.matches || [],
+      data.sheetMatches,
+      teamById
+    );
+    const fbTotal = fbMatches.length;
+    const fbPlayed = fbMatches.filter((m) => isMatchCompleted(m)).length;
+
+    const isSheetDone = (m: SheetMatchItem) =>
+      m.status === 'Kết thúc' || (m.score1 != null && m.score2 != null);
+    const valTotal = valorantSheetList.length;
+    const valPlayed = valorantSheetList.filter(isSheetDone).length;
+    const lqTotal = lqSheetList.length;
+    const lqPlayed = lqSheetList.filter(isSheetDone).length;
+
+    const total =
+      discipline === 'football'
+        ? fbTotal
+        : discipline === 'valorant'
+        ? valTotal
+        : discipline === 'lq'
+        ? lqTotal
+        : fbTotal + valTotal + lqTotal;
+    const played =
+      discipline === 'football'
+        ? fbPlayed
+        : discipline === 'valorant'
+        ? valPlayed
+        : discipline === 'lq'
+        ? lqPlayed
+        : fbPlayed + valPlayed + lqPlayed;
+
+    return {
+      total,
+      played,
+      remaining: Math.max(0, total - played),
+      fbTotal,
+      fbPlayed,
+      fbRemaining: Math.max(0, fbTotal - fbPlayed),
+    };
+  }, [discipline, tournament?.matches, data.sheetMatches, teamById, valorantSheetList, lqSheetList]);
+
   const valorantStandings = useMemo(
     () =>
       computeEsportsStandings({
         teamNames: approvedRegs
           .filter((r) => r.discipline === 'valorant')
           .map((r) => r.teamName),
-        matches: (data.sheetMatches || []).filter(
-          (m) => m.visible && m.discipline === 'valorant'
-        ),
+        matches: valorantSheetList,
         scoring: data.hubConfig.esportsScoring,
       }),
-    [approvedRegs, data.sheetMatches, data.hubConfig.esportsScoring]
+    [approvedRegs, valorantSheetList, data.hubConfig.esportsScoring]
   );
 
   const lqStandings = useMemo(
@@ -1754,12 +2089,10 @@ export function PublicStandingsPage() {
         teamNames: approvedRegs
           .filter((r) => r.discipline === 'lq')
           .map((r) => r.teamName),
-        matches: (data.sheetMatches || []).filter(
-          (m) => m.visible && m.discipline === 'lq'
-        ),
+        matches: lqSheetList,
         scoring: data.hubConfig.esportsScoring,
       }),
-    [approvedRegs, data.sheetMatches, data.hubConfig.esportsScoring]
+    [approvedRegs, lqSheetList, data.hubConfig.esportsScoring]
   );
 
   return (
@@ -1784,6 +2117,9 @@ export function PublicStandingsPage() {
               {data.hubConfig.tournamentTitle}
             </span>
             <span className="text-[#A3ABB3]">22/11/2026 — 07/01/2027</span>
+            <span className="px-2.5 py-0.5 bg-[#212E3B] border border-white/10 text-[#3FB68B] font-bold uppercase tracking-[0.06em] tabular-nums">
+              Đã đấu: {standingsMatchStats.played} trận · Còn lại: {standingsMatchStats.remaining} trận
+            </span>
           </div>
         </div>
       </section>
@@ -1798,7 +2134,7 @@ export function PublicStandingsPage() {
                 BẢNG XẾP HẠNG · BÓNG ĐÁ
               </h2>
               <div className="text-[12px] font-bold uppercase tracking-[0.1em] text-[#0F1923]/75">
-                CHỈ TÍNH CÁC TRẬN ĐÃ KẾT THÚC
+                CHỈ TÍNH CÁC TRẬN ĐÃ KẾT THÚC · ĐÃ ĐẤU {standingsMatchStats.fbPlayed}/{standingsMatchStats.fbTotal} TRẬN (CÒN {standingsMatchStats.fbRemaining} TRẬN)
               </div>
             </div>
             <button

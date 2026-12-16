@@ -18,6 +18,7 @@ export interface StandingRow {
   fairPlayPoints: number;
   yellowCards: number;
   redCards: number;
+  fouls: number;
   /** 5 trận gần nhất theo thứ tự thời gian (cũ -> mới) */
   form: FormResult[];
   /** Lý do phân hạng khi bằng điểm (hiển thị tooltip) */
@@ -35,6 +36,7 @@ interface RawStats {
   points: number;
   yellowCards: number;
   redCards: number;
+  fouls: number;
   fairPlayPoints: number;
   form: FormResult[];
 }
@@ -51,6 +53,7 @@ function emptyStats(teamId: string): RawStats {
     points: 0,
     yellowCards: 0,
     redCards: 0,
+    fouls: 0,
     fairPlayPoints: 0,
     form: [],
   };
@@ -132,6 +135,11 @@ function computeStatsForSubset(
         target.redCards += 1;
         target.fairPlayPoints += rules.fairPlay.red;
       }
+    }
+
+    if (m.fouls) {
+      home.fouls += Math.max(0, Number(m.fouls.home || 0));
+      away.fouls += Math.max(0, Number(m.fouls.away || 0));
     }
   }
 
@@ -294,7 +302,46 @@ function resolveTiedGroup(
     return sorted;
   }
 
-  // Các tiêu chí số học trên toàn bộ bảng: goalDiff, goalsFor, fairPlay
+  if (crit === 'fairPlay') {
+    // Hệ số Fair Play: ưu tiên ít thẻ đỏ -> ít thẻ vàng -> ít số lỗi
+    const keyOf = (st: RawStats) => `${st.redCards}|${st.yellowCards}|${st.fouls}`;
+    const buckets = new Map<string, string[]>();
+    for (const id of groupIds) {
+      const k = keyOf(fullStats.get(id)!);
+      if (!buckets.has(k)) buckets.set(k, []);
+      buckets.get(k)!.push(id);
+    }
+    const sortedKeys = Array.from(buckets.keys()).sort((ka, kb) => {
+      const [ra, ya, fa] = ka.split('|').map(Number);
+      const [rb, yb, fb] = kb.split('|').map(Number);
+      if (ra !== rb) return ra - rb;
+      if (ya !== yb) return ya - yb;
+      return fa - fb;
+    });
+    if (sortedKeys.length > 1) {
+      for (const id of groupIds) {
+        const st = fullStats.get(id)!;
+        reasons.get(id)?.push(
+          `${CRITERION_LABEL.fairPlay} (${st.redCards} Đỏ · ${st.yellowCards} Vàng · ${st.fouls} Lỗi)`
+        );
+      }
+    }
+    return sortedKeys.flatMap((k) =>
+      resolveTiedGroup(
+        buckets.get(k)!,
+        fullStats,
+        relevantMatches,
+        teamsById,
+        rules,
+        criteria,
+        criterionIdx + 1,
+        inH2H,
+        reasons
+      )
+    );
+  }
+
+  // Các tiêu chí số học trên toàn bộ bảng: goalDiff, goalsFor
   const buckets = new Map<number, string[]>();
   for (const id of groupIds) {
     const val = metricValue(fullStats.get(id)!, crit);
@@ -406,6 +453,7 @@ export function calculateStandings(params: {
       fairPlayPoints: st.fairPlayPoints,
       yellowCards: st.yellowCards,
       redCards: st.redCards,
+      fouls: st.fouls,
       form: st.form,
       tiebreakReason: rList.length > 0 ? rList.join(' → ') : null,
     };
@@ -432,7 +480,9 @@ export function rankBestAcrossGroups(
     if (Math.abs(ppgB - ppgA) > 1e-6) return ppgB - ppgA;
     if (b.goalDiff !== a.goalDiff) return b.goalDiff - a.goalDiff;
     if (b.goalsFor !== a.goalsFor) return b.goalsFor - a.goalsFor;
-    if (a.fairPlayPoints !== b.fairPlayPoints) return a.fairPlayPoints - b.fairPlayPoints;
+    if (a.redCards !== b.redCards) return a.redCards - b.redCards;
+    if (a.yellowCards !== b.yellowCards) return a.yellowCards - b.yellowCards;
+    if (a.fouls !== b.fouls) return a.fouls - b.fouls;
     return a.team.name.localeCompare(b.team.name, 'vi');
   });
 }
@@ -623,7 +673,11 @@ export function calculateTournamentStats(params: {
     .filter((r) => r.played > 0)
     .sort((a, b) => a.goalsAgainst - b.goalsAgainst || b.played - a.played);
   const fairPlayRanking = [...overallRows].sort(
-    (a, b) => a.fairPlayPoints - b.fairPlayPoints || a.redCards - b.redCards
+    (a, b) =>
+      a.redCards - b.redCards ||
+      a.yellowCards - b.yellowCards ||
+      a.fouls - b.fouls ||
+      a.fairPlayPoints - b.fairPlayPoints
   );
 
   const mvpCounts: TournamentStats['mvpCounts'] = [];

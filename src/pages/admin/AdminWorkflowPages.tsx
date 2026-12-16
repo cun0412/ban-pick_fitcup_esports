@@ -12,6 +12,7 @@ import {
 } from '../../lib/football';
 import {
   fetchPublicRegistrations,
+  normalizeGoogleMapUrl,
   parseSheetMatchesText,
   resolveSheetMatch,
   savePublicHubConfig,
@@ -669,23 +670,36 @@ export function AdminSchedulePage() {
   const [pasteOpen, setPasteOpen] = useState(false);
   const [pasteText, setPasteText] = useState('');
   const [pasteDiscipline, setPasteDiscipline] = useState<'football' | 'lq' | 'valorant'>('football');
+  const [disciplineFilter, setDisciplineFilter] = useState<'all' | 'football' | 'lq' | 'valorant'>('all');
   const [groupFilter, setGroupFilter] = useState<string>('all');
   const [savingSheet, setSavingSheet] = useState(false);
   const [sheetNotice, setSheetNotice] = useState<string | null>(null);
 
+  const isEsportsView = disciplineFilter === 'lq' || disciplineFilter === 'valorant';
+
+  const disciplineItems = useMemo(
+    () =>
+      disciplineFilter === 'all'
+        ? sheetItems
+        : sheetItems.filter((it) => it.discipline === disciplineFilter),
+    [sheetItems, disciplineFilter]
+  );
+
   const sheetGroups = useMemo(() => {
     const set = new Set<string>();
-    sheetItems.forEach((it) => {
+    disciplineItems.forEach((it) => {
       if (it.groupName?.trim()) set.add(it.groupName.trim());
     });
     return Array.from(set);
-  }, [sheetItems]);
+  }, [disciplineItems]);
 
   const visibleSheetItems = useMemo(() => {
-    if (groupFilter === 'all') return sheetItems;
-    if (groupFilter === '__none__') return sheetItems.filter((it) => !it.groupName?.trim());
-    return sheetItems.filter((it) => (it.groupName || '').trim() === groupFilter);
-  }, [sheetItems, groupFilter]);
+    return disciplineItems.filter((it) => {
+      if (groupFilter === 'all') return true;
+      if (groupFilter === '__none__') return !it.groupName?.trim();
+      return (it.groupName || '').trim() === groupFilter;
+    });
+  }, [disciplineItems, groupFilter]);
 
   useEffect(() => {
     setSheetItems(sheetMatches);
@@ -717,7 +731,9 @@ export function AdminSchedulePage() {
         matchDate: 'Chưa chốt',
         matchTime: 'Chưa chốt',
         status: 'Chờ BTC xác nhận',
-        venueStatus: 'Chưa đặt',
+        venueStatus: pasteDiscipline === 'football' ? 'Chưa đặt' : 'Online / Hội trường',
+        venueName: '',
+        venueMapUrl: '',
         visible: true,
       },
     ]);
@@ -975,7 +991,11 @@ export function AdminSchedulePage() {
                 rows={5}
                 value={pasteText}
                 onChange={(e) => setPasteText(e.target.value)}
-                placeholder={'Trận 1\tCS66\tĐã xác nhận\tEP17 67\tĐã xác nhận\tThứ Năm\t15h-17h\tĐã xác nhận\tChưa đặt'}
+                placeholder={
+                  pasteDiscipline === 'football'
+                    ? 'Trận 1\tCS66\tĐã xác nhận\tEP17 67\tĐã xác nhận\tThứ Năm\t15h-17h\tĐã xác nhận\tChưa đặt'
+                    : 'Trận 1\tCounter Strike\tChưa xác nhận thi đấu\tKTPM66\tChưa xác nhận thi đấu\t17/12/2026\t19:00–20:00\tChờ BTC xác nhận'
+                }
                 className="w-full bg-[#1A242E] border border-[#343434] focus:border-[#FF4655] outline-none p-3 text-[13px] text-[#F9F9F9] font-mono"
               />
               <div className="flex flex-wrap gap-2">
@@ -993,6 +1013,46 @@ export function AdminSchedulePage() {
             </div>
           )}
 
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#A3ABB3] mr-1">
+              BỘ MÔN:
+            </span>
+            {(
+              [
+                { key: 'all', label: `Tất cả (${sheetItems.length})` },
+                {
+                  key: 'football',
+                  label: `Bóng đá (${sheetItems.filter((i) => i.discipline === 'football').length})`,
+                },
+                {
+                  key: 'lq',
+                  label: `Liên Quân (${sheetItems.filter((i) => i.discipline === 'lq').length})`,
+                },
+                {
+                  key: 'valorant',
+                  label: `Valorant (${sheetItems.filter((i) => i.discipline === 'valorant').length})`,
+                },
+              ] as const
+            ).map((d) => (
+              <button
+                key={d.key}
+                type="button"
+                onClick={() => {
+                  setDisciplineFilter(d.key);
+                  setGroupFilter('all');
+                  if (d.key !== 'all') setPasteDiscipline(d.key);
+                }}
+                className={`px-3 py-1.5 text-[11px] font-bold uppercase border cursor-pointer ${
+                  disciplineFilter === d.key
+                    ? 'bg-[#FF4655] border-[#FF4655] text-[#0F1923]'
+                    : 'bg-[#0F1923] border-[#343434] text-[#A3ABB3]'
+                }`}
+              >
+                {d.label}
+              </button>
+            ))}
+          </div>
+
           {sheetGroups.length > 0 && (
             <div className="flex flex-wrap items-center gap-2">
               <span className="text-[11px] font-bold uppercase tracking-[0.08em] text-[#A3ABB3] mr-1">
@@ -1007,7 +1067,7 @@ export function AdminSchedulePage() {
                     : 'bg-[#0F1923] border-[#343434] text-[#A3ABB3]'
                 }`}
               >
-                Tất cả ({sheetItems.length})
+                Tất cả ({disciplineItems.length})
               </button>
               {sheetGroups.map((g) => (
                 <button
@@ -1042,16 +1102,25 @@ export function AdminSchedulePage() {
                   <th className="px-2.5 py-2.5">Ngày</th>
                   <th className="px-2.5 py-2.5">Giờ</th>
                   <th className="px-2.5 py-2.5">Trạng thái</th>
-                  <th className="px-2.5 py-2.5">TT Sân</th>
+                  {!isEsportsView && (
+                    <>
+                      <th className="px-2.5 py-2.5">Sân / Địa điểm</th>
+                      <th className="px-2.5 py-2.5">Link Google Map</th>
+                      <th className="px-2.5 py-2.5">TT Sân</th>
+                    </>
+                  )}
+                  {isEsportsView && <th className="px-2.5 py-2.5">Hình thức / Phòng</th>}
                   <th className="px-2.5 py-2.5 text-center">Web</th>
-                  <th className="px-2.5 py-2.5 text-center">Biên bản</th>
+                  <th className="px-2.5 py-2.5 text-center">
+                    {isEsportsView ? 'Điều khiển' : 'Biên bản'}
+                  </th>
                   <th className="px-2.5 py-2.5 text-right">Xóa</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#343434]">
                 {visibleSheetItems.length === 0 ? (
                   <tr className="bg-[#1A242E]">
-                    <td colSpan={16} className="px-4 py-6 text-center text-[#A3ABB3]">
+                    <td colSpan={isEsportsView ? 16 : 18} className="px-4 py-6 text-center text-[#A3ABB3]">
                       Chưa có trận đấu nào. Bấm &quot;DÁN TỪ SHEETS / EXCEL&quot; hoặc &quot;THÊM TRẬN&quot;.
                     </td>
                   </tr>
@@ -1154,11 +1223,14 @@ export function AdminSchedulePage() {
                             type="number"
                             min={0}
                             value={row.score1 ?? ''}
-                            onChange={(e) =>
+                            onChange={(e) => {
+                              const nextScore1 = e.target.value === '' ? null : Number(e.target.value);
+                              const hasScores = nextScore1 !== null && row.score2 != null;
                               updateRow(row.id, {
-                                score1: e.target.value === '' ? null : Number(e.target.value),
-                              })
-                            }
+                                score1: nextScore1,
+                                ...(hasScores ? { venueStatus: 'Đã hoàn thành' } : {}),
+                              });
+                            }}
                             placeholder="-"
                             className="w-11 bg-[#0F1923] border border-[#343434] px-1.5 py-1 text-center text-[#F9F9F9] tabular-nums"
                           />
@@ -1167,11 +1239,14 @@ export function AdminSchedulePage() {
                             type="number"
                             min={0}
                             value={row.score2 ?? ''}
-                            onChange={(e) =>
+                            onChange={(e) => {
+                              const nextScore2 = e.target.value === '' ? null : Number(e.target.value);
+                              const hasScores = row.score1 != null && nextScore2 !== null;
                               updateRow(row.id, {
-                                score2: e.target.value === '' ? null : Number(e.target.value),
-                              })
-                            }
+                                score2: nextScore2,
+                                ...(hasScores ? { venueStatus: 'Đã hoàn thành' } : {}),
+                              });
+                            }}
                             placeholder="-"
                             className="w-11 bg-[#0F1923] border border-[#343434] px-1.5 py-1 text-center text-[#F9F9F9] tabular-nums"
                           />
@@ -1206,14 +1281,90 @@ export function AdminSchedulePage() {
                           <option value="Hoãn">Hoãn</option>
                         </select>
                       </td>
-                      <td className="p-2">
-                        <input
-                          type="text"
-                          value={row.venueStatus}
-                          onChange={(e) => updateRow(row.id, { venueStatus: e.target.value })}
-                          className="w-24 bg-[#0F1923] border border-[#343434] px-2 py-1 text-[#F9F9F9]"
-                        />
-                      </td>
+                      {!isEsportsView && (
+                        <>
+                          <td className="p-2">
+                            {row.discipline === 'football' ? (
+                              <input
+                                type="text"
+                                value={row.venueName || ''}
+                                onChange={(e) => {
+                                  const nextName = e.target.value;
+                                  const hasVenue = nextName.trim().length > 0;
+                                  const hasScore = row.score1 != null && row.score2 != null;
+                                  updateRow(row.id, {
+                                    venueName: nextName,
+                                    venueStatus: hasScore
+                                      ? 'Đã hoàn thành'
+                                      : hasVenue
+                                      ? 'Đã đặt'
+                                      : 'Chưa đặt',
+                                  });
+                                }}
+                                placeholder="Nhập tên sân..."
+                                className="w-36 bg-[#0F1923] border border-[#343434] px-2 py-1 text-[#F9F9F9]"
+                              />
+                            ) : (
+                              <span className="text-[#A3ABB3] text-[11px]">—</span>
+                            )}
+                          </td>
+                          <td className="p-2">
+                            {row.discipline === 'football' ? (
+                              <>
+                                <input
+                                  type="text"
+                                  value={row.venueMapUrl || ''}
+                                  onChange={(e) =>
+                                    updateRow(row.id, {
+                                      venueMapUrl: e.target.value,
+                                    })
+                                  }
+                                  placeholder="Link / iframe Maps..."
+                                  className="w-36 bg-[#0F1923] border border-[#343434] px-2 py-1 text-[#F9F9F9]"
+                                />
+                                {normalizeGoogleMapUrl(row.venueMapUrl) && (
+                                  <a
+                                    href={normalizeGoogleMapUrl(row.venueMapUrl)}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="inline-flex items-center gap-1 text-[10px] text-sky-400 hover:text-sky-300 mt-0.5"
+                                  >
+                                    <ExternalLink className="w-3 h-3" />
+                                    Mở Google Map
+                                  </a>
+                                )}
+                              </>
+                            ) : (
+                              <span className="text-[#A3ABB3] text-[11px]">—</span>
+                            )}
+                          </td>
+                          <td className="p-2">
+                            <input
+                              type="text"
+                              value={row.venueStatus}
+                              onChange={(e) => updateRow(row.id, { venueStatus: e.target.value })}
+                              className={`w-28 border border-[#343434] px-2 py-1 font-semibold ${
+                                row.discipline !== 'football'
+                                  ? 'bg-[#0F1923] text-[#F9F9F9]'
+                                  : row.venueName?.trim() || !/chưa đặt/i.test(row.venueStatus || '')
+                                  ? 'bg-emerald-950/70 text-emerald-300'
+                                  : 'bg-amber-950/70 text-amber-300'
+                              }`}
+                            />
+                          </td>
+                        </>
+                      )}
+                      {isEsportsView && (
+                        <td className="p-2">
+                          <input
+                            type="text"
+                            value={row.venueStatus}
+                            onChange={(e) => updateRow(row.id, { venueStatus: e.target.value })}
+                            placeholder="Online / Hội trường..."
+                            className="w-36 bg-[#0F1923] border border-[#343434] px-2 py-1 text-[#F9F9F9]"
+                          />
+                        </td>
+                      )}
                       <td className="p-2 text-center">
                         <button
                           type="button"
@@ -1237,7 +1388,7 @@ export function AdminSchedulePage() {
                           }
                           className="inline-block px-2 py-1 bg-[#0F1923] border border-[#343434] hover:border-[#FF4655] text-[10px] font-bold uppercase text-[#F9F9F9] whitespace-nowrap transition"
                         >
-                          Biên bản
+                          {row.discipline === 'football' ? 'Biên bản' : 'Ban/Pick'}
                         </Link>
                       </td>
                       <td className="p-2 text-right">

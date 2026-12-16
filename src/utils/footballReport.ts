@@ -6,7 +6,7 @@ export interface FootballPlayerRow {
   yellow1: boolean;
   yellow2: boolean;
   redCard: boolean;
-  goals: [string, string, string, string, string, string];
+  goals: string[];
 }
 
 export interface FootballSubRow {
@@ -96,6 +96,42 @@ export function createEmptyFootballPlayer(): FootballPlayerRow {
     redCard: false,
     goals: ['', '', '', '', '', ''],
   };
+}
+
+export function formatPlayerGoalCells(
+  goals?: string[]
+): [string, string, string, string, string, string] {
+  const list = Array.isArray(goals) ? goals : [];
+  return [
+    list[0] || '',
+    list[1] || '',
+    list[2] || '',
+    list[3] || '',
+    list[4] || '',
+    list[5] || '',
+  ];
+}
+
+export function collectExtraGoalNotes(data: FootballReportData): string[] {
+  const notes: string[] = [];
+  const collectSide = (teamName: string, players: FootballPlayerRow[]) => {
+    players.forEach((p) => {
+      const extra = (p.goals || [])
+        .slice(6)
+        .map((g, idx) => {
+          const val = (g || '').trim();
+          return val ? `Bàn ${idx + 7} (${val}')` : '';
+        })
+        .filter(Boolean);
+      if (extra.length === 0) return;
+      const shirt = (p.shirtNumber || '').trim();
+      const name = (p.fullName || '').trim() || 'Cầu thủ';
+      notes.push(`${teamName} — ${shirt ? `#${shirt} ` : ''}${name}: ${extra.join(', ')}`);
+    });
+  };
+  collectSide(data.teamAName || 'Đội A', data.playersA || []);
+  collectSide(data.teamBName || 'Đội B', data.playersB || []);
+  return notes;
 }
 
 export function createInitialFootballReport(): FootballReportData {
@@ -332,7 +368,7 @@ export function buildFootballReportDocumentHtml(data: FootballReportData): strin
           <td style="${tdS}">${mark(a.yellow1)}</td>
           <td style="${tdS}">${mark(a.yellow2)}</td>
           <td style="${tdS}">${mark(a.redCard)}</td>
-          ${a.goals.map((g) => `<td style="${tdS}">${cellVal(g)}</td>`).join('')}
+          ${formatPlayerGoalCells(a.goals).map((g) => `<td style="${tdS}">${cellVal(g)}</td>`).join('')}
           <td style="${cellBorder} height:13.2pt; background:#dcdcdc;">&nbsp;</td>
           <td style="${tdS}">${cellVal(b.shirtNumber)}</td>
           <td style="${tdName}">${cellVal(b.fullName)}</td>
@@ -341,11 +377,24 @@ export function buildFootballReportDocumentHtml(data: FootballReportData): strin
           <td style="${tdS}">${mark(b.yellow1)}</td>
           <td style="${tdS}">${mark(b.yellow2)}</td>
           <td style="${tdS}">${mark(b.redCard)}</td>
-          ${b.goals.map((g) => `<td style="${tdS}">${cellVal(g)}</td>`).join('')}
+          ${formatPlayerGoalCells(b.goals).map((g) => `<td style="${tdS}">${cellVal(g)}</td>`).join('')}
         </tr>`;
       }).join('\n      ')}
     </tbody>
   </table>
+  ${
+    (() => {
+      const extraNotes = collectExtraGoalNotes(data);
+      if (extraNotes.length === 0) return '';
+      return `<table cellspacing="0" cellpadding="0" style="${f} width:100%; border-collapse:collapse; margin-bottom:4pt;">
+    <tr>
+      <td style="${cellBorder} background:#fafafa; text-align:left; font-size:8pt; padding:2pt 4pt;">
+        <b>Bàn thắng bổ sung (từ bàn 7):</b> ${extraNotes.map(esc).join(' &nbsp;|&nbsp; ')}
+      </td>
+    </tr>
+  </table>`;
+    })()
+  }
 
   <!-- THAY NGƯỜI -->
   <table cellspacing="0" cellpadding="0" style="${f} width:100%; border-collapse:collapse; margin-bottom:4pt;">
@@ -554,7 +603,7 @@ function buildPdfFlexSheetHtml(data: FootballReportData): string {
       ${cell(44, mark(row.yellow1), { h: 22 })}
       ${cell(44, mark(row.yellow2), { h: 22 })}
       ${cell(40, mark(row.redCard), { h: 22 })}
-      ${row.goals.map((g) => cell(30, cellVal(g), { h: 22 })).join('')}
+      ${formatPlayerGoalCells(row.goals).map((g) => cell(30, cellVal(g), { h: 22 })).join('')}
     </div>`;
 
   // Bảng thay người: mỗi đội 574px = label 94 + subCols 396 + tổng 84
@@ -674,6 +723,15 @@ function buildPdfFlexSheetHtml(data: FootballReportData): string {
         </div>`;
       }).join('\n      ')}
     </div>
+    ${
+      (() => {
+        const extraNotes = collectExtraGoalNotes(data);
+        if (extraNotes.length === 0) return '';
+        return `<div style="width:1160px;border:${B};background:#fafafa;padding:4px 8px;margin-bottom:6px;font-size:10.5px;line-height:1.4;box-sizing:border-box;">
+      <b>Bàn thắng bổ sung (từ bàn 7):</b> ${extraNotes.map(esc).join(' &nbsp;|&nbsp; ')}
+    </div>`;
+      })()
+    }
 
     <!-- Khối 3: Thay người (1160px) -->
     <div style="width:1160px;border-top:${B};border-left:${B};margin-bottom:6px;display:flex;box-sizing:content-box;">
